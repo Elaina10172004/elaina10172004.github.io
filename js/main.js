@@ -72,8 +72,8 @@ function fitDrive() {
   if (!drive) return; stale = true; const w = lot.clientWidth, h = lot.clientHeight, tall = h > w && innerWidth <= 900, beats = road.querySelector('.beats'), need = Math.max(...$$('#drive .beat').map(e => e.offsetHeight)), low = barEl.offsetHeight + h - (spots.seen ?? h);
   const share = tall ? Math.min(0.69, Math.max(0.28, 1 - (need + low + 18) / h)) : 1; road.style.setProperty('--share', (share + 0.015).toFixed(4));
   const last = beats.lastElementChild, top = beats.getBoundingClientRect().top, end = Math.max(...[...last.children].map(e => e.getBoundingClientRect().bottom)) - top;      // how far down the words over the city reach: it is darker behind them
-  const range = document.createRange(), reach = tall ? 0 : Math.max(...$$('#drive .beat').slice(0, 2).flatMap(e => [...e.children]).map(e => { range.selectNodeContents(e); return range.getBoundingClientRect().right; })) / w;
-  drive.resize(w, h, { share, reach, right: tall ? 0 : (beats.offsetLeft + beats.offsetWidth) / w + 0.055, words: [(beats.offsetLeft + last.offsetWidth) / w, (beats.offsetTop + end) / h] });
+  const range = document.createRange(), reach = tall ? 0 : Math.max(...[...beats.firstElementChild.children].map(e => { range.selectNodeContents(e); return range.getBoundingClientRect().right; })) / w;
+  drive.resize(w, h, { share, reach, right: tall ? 0 : (beats.offsetLeft + beats.offsetWidth) / w + 0.055, words: [(beats.offsetLeft + last.offsetWidth) / w, (beats.offsetTop + end) / h], floor: (tall ? low : barEl.offsetHeight * 0.73 + 13) / h });
 }
 /* the drive is fetched and built on the side as soon as the name is written, or when somebody turns the first page */
 function callDrive() {
@@ -203,7 +203,7 @@ function tick(dt, now) {
   /* the drive */
   if (inDrive) {
     /* only the words of the page the way leads to, and none while a page is just passed through */
-    const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here > 1 ? '-1' : !here ? (t >= 11.1 && t <= 12.45 ? '0' : '-1') : t >= 12.55 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
+    const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here !== 1 ? '-1' : t >= 13.6 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
     if (frozen && drive?.rush()) stale = true;                                                // the painting stands still: time for what had to be put off
     if (drive && (live || stale || turning || t !== filmAt || !shot)) {
       if (live) roadTime += air; const r = drive.frame({ dt: live ? (pages.paused ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live, hour: time.hour, look, dusk: Math.max(0, N) });
@@ -236,7 +236,7 @@ function tick(dt, now) {
   if (!still) dust.tick(dt);
 
   /* the bar */
-  const tall = H > W, pale = inDrive && past === 0 && ((t > 2.3 && t < 10.45) || (t > CUES.lights[0] + 0.1 && (tall ? t < CUES.seek[0] : N < 1.4))); if (barEl.classList.contains('pale') !== pale) barEl.classList.toggle('pale', pale);      // light on dark as soon as the lights of the city come on
+  const tall = H > W, pale = inDrive && past === 0 && ((t > 2.3 && t < CUES.plane[0] + 0.1) || (t > CUES.lights[0] + 0.1 && (tall ? t < CUES.seek[0] : N < 1.4))); if (barEl.classList.contains('pale') !== pale) barEl.classList.toggle('pale', pale);      // light on dark as soon as the lights of the city come on
   const solid = rich && spots.made - past < H - 24 && footTop > H - 24; if (barEl.classList.contains('solid') !== solid) barEl.classList.toggle('solid', solid);      // the list runs on underneath the bar
   const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); bar.tick(dt, early || root.classList.contains('cut')); if (pages.page !== kept) { kept = pages.page; keep('sessionStorage', 'at', kept); }
 }

@@ -143,7 +143,7 @@ ${NOISE}${HEAVEN}
 void main(){ vec2 g = gl_FragCoord.xy, e = mix(vec2(3.1, .92), vec2(5.6, 2.0), uStage.w) * uStroke; const mat2 M = mat2(.906, -.423, .423, .906); vec4 a = texture(uStrokes, (M * g) / e / ${CELLS}.); vec2 g0 = g; g += ((a.xy - .5) * 4. * e * vec2(.42, .50)) * M;      // long strokes, all of them rising to the right
   vec2 n = g / uPx * 2. - 1.; vec3 r = normalize(uX * n.x + uY * n.y + uZ), c = heaven(r, 0.);
   vec2 n0 = g0 / uPx * 2. - 1.; float sun = acos(clamp(dot(normalize(uX * n0.x + uY * n0.y + uZ), normalize(uDisc)), -1., 1.)) + (a.z - .5) * .0008; c = mix(c, mix(mix(vec3(1., .72, .36), vec3(1., .95, .78), uHour.x), vec3(.30, .36, .80), uHour.y), .55 * exp(-sun * 13.)); c = mix(c, mix(vec3(1., .93, .66), vec3(.90, .93, 1.), uHour.y), smoothstep(.0315, .0295, sun));
-  if (uStage.w > 0.) { vec2 u = (g / uPx - .5) * uStage.xy + .5 + vec2(uStage.z, 0.); vec3 b = pow(textureLod(uSky, vec2(u.x, 1. - u.y), 0.).rgb, vec3(2.2)) * uSkyTint; float left = smoothstep(.62, .16, g.x / uPx.x), k = uPale.a * mix(.44, .97, left); b = mix(b, pow(uPale.rgb, vec3(2.2)) * (1. + .10 * (a.z - .5)), k); c = mix(c, b, uStage.w); }
+  if (uStage.w > 0.) { vec2 u = (g / uPx - .5) * uStage.xy + .5; vec3 b = pow(textureLod(uSky, vec2(u.x, 1. - u.y), 0.).rgb, vec3(2.2)) * uSkyTint; float left = smoothstep(.62, .16, g.x / uPx.x) * uStage.z, k = uPale.a * mix(.44, .97, left); b = mix(b, pow(uPale.rgb, vec3(2.2)) * (1. + .10 * (a.z - .5)), k); c = mix(c, b, uStage.w); }
   c = pow(c, vec3(1. / 2.2)); c *= 1. + (a.z - .5) * mix(.045, .030, uStage.w); o = vec4(c, 1); }`;
 
 /* The last hand: a glow around what is bright, large areas set off against each other, and the tooth of the paper. */
