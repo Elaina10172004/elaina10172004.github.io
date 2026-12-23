@@ -120,8 +120,8 @@ main, footer { position: relative; z-index: 1; }
 #junction { position: absolute; left: 0; top: 0; width: 100%; height: 100%; } .plain #junction { background: url(assets/street.webp) right 46% / 62% auto no-repeat; }      /* the painting alone, where the model cannot be built */
 .beats { position: absolute; left: var(--side); top: 0; bottom: 52px; width: min(22em, 26.5vw); display: grid; align-items: center; } .beat { grid-area: 1 / 1; display: grid; gap: 18px; }
 .beat h2 { font-size: clamp(30px, 3.5vw, 54px); } .beat h2 [lang="zh"] { white-space: nowrap; }
-.count { font-size: clamp(16px, 1.55vw, 20px); font-weight: 600; } .count b { font-weight: 600; font-variant-numeric: tabular-nums; } .count i { display: block; font-style: normal; transition: opacity .3s; } .js:not(.flat) [data-sum="0"] .count i + i { opacity: 0; }   /* no length before the search is over */
-.js:not(.flat) .beat:nth-child(3) { align-self: start; justify-self: start; width: min(22em, 30vw); padding-top: clamp(70px, 11vh, 170px); color: #f3efff; }   /* over the night city, whatever the hour */
+.count { font-size: clamp(16px, 1.55vw, 20px); font-weight: 600; transition: opacity .4s; } .js:not(.flat) [data-sum=""] .count { opacity: 0; } .count b { font-weight: 600; font-variant-numeric: tabular-nums; } .count i { display: block; font-style: normal; transition: opacity .3s; } .js:not(.flat) [data-sum="0"] .count i + i { opacity: 0; }   /* no length before the search is over */
+.js:not(.flat) .beat:nth-child(3) { align-self: start; justify-self: start; width: fit-content; min-width: min(22em, 30vw); padding-top: clamp(70px, 11vh, 170px); color: #f3efff; }   /* over the night city, whatever the hour */
 
 /* ---- the night page ---- */
 .stars { color: var(--ink); }
@@ -199,7 +199,7 @@ html:not(.js) :is(.knobs, .chart) { display: none; }
   .portrait canvas { left: 50%; right: auto; bottom: auto; top: 0; width: var(--art, min(100vw, 50vh)); height: var(--art, min(100vw, 50vh)); transform: translateX(-50%); }
   .about .words { right: var(--side); top: calc(var(--art, min(100vw, 50vh)) + 14px); bottom: auto; width: auto; align-content: start; gap: 8px; line-height: 1.6; } .about h2 { font-size: clamp(26px, 7.2vw, 40px); margin: 0; } .about h2 br { display: none; }
   .plain #junction { background-position: 0 0; background-size: 100% auto; } .beats { right: var(--side); top: calc(var(--share, .6) * 100%); bottom: auto; width: auto; align-items: start; }
-  .beat { gap: 10px; line-height: 1.6; } .js:not(.flat) .beat:nth-child(3) { width: auto; padding-top: 0; } .beat h2 { font-size: clamp(25px, 7vw, 38px); }
+  .beat { gap: 10px; line-height: 1.6; } .js:not(.flat) .beat:nth-child(3) { width: auto; min-width: 0; padding-top: 0; } .beat h2 { font-size: clamp(25px, 7vw, 38px); }
   .count { font-size: 17px; }
   .tag { font-size: clamp(23px, 6.2vw, 40px); } .lead { margin-top: 4px; line-height: 1.6; }
   .flat .about { min-height: 0; padding: calc(var(--art, min(100vw, 50vh)) + 14px) var(--side) 40px; } .flat .about .words { position: static; } .flat .hero::before { width: calc(100vw - 2 * var(--side)); } .flat .hero::after { top: calc(10vh + (100vw - 2 * var(--side)) * .62); width: 46vw; } .flat footer::after { top: 3vh; width: 42vw; }

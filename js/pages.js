@@ -25,9 +25,10 @@ export function createFeel() {
 
 /**
  * `films`: seconds of film of every page on the stage; the first has none. `below`: elements further down the document, a page each.
+ * `marks`: places in the middle of a page, in pages, where a push stops on its way to the next one.
  * `ready(i)`: whether the film of page i can run yet; `busy(e)`: this touch is meant for something else; `cut(f)`: run f, which jumps to another place, and hide the jump.
  */
-export function createPages({ stage, films, below, still = false, ready = () => true, busy = () => false, cut = f => f() }) {
+export function createPages({ stage, films, marks = [], below, still = false, ready = () => true, busy = () => false, cut = f => f() }) {
   const F = films.length, N = F + below.length, start = films.map((_, i) => films.slice(0, i).reduce((a, b) => a + b, 0));
   let H = 1, tops = [], fits = true, y = scrollY;
   let q = 0, v = 0, u = 0, on = false, goal = null, push = 0, paused = false, wish = false, later = -1, drag = false, slide = null, calm = 9, touching = false, under = false;
@@ -50,14 +51,15 @@ export function createPages({ stage, films, below, still = false, ready = () => 
       const at = goal !== null ? Math.floor(goal + EPS) + 1 : on ? Math.ceil(q - EPS) : -1;                  // the page whose film is still running
       if (at >= F - 1 || (at < 0 && Math.round(q) === F - 1)) { glide(tops[0]); return; }
       if (at < 0) { const i = Math.round(q) + 1; if (!ready(i)) { wish = true; return; } on = true; push = power; return; }
-      if (goal === null) v = u / long(); goal = ready(at + 1) ? at + 0.6 / films[at + 1] : at; wish = !ready(at + 1); on = true; push = Math.max(push, power);
+      if (goal === null && !ready(at)) return;                                                             // it is still waiting for its picture, and then begins by itself
+      const mark = marks.find(m => m > (goal ?? q) + EPS && m < at); if (goal === null) v = u / long(); goal = mark ?? (ready(at + 1) ? at + 0.6 / films[at + 1] : at); wish = !mark && !ready(at + 1); on = true; push = Math.max(push, power);
     } else {
       const to = goal !== null && goal < q ? Math.round(goal) - 1 : Math.ceil(q - EPS) - 1; if (to < 0) return; if (goal === null) v = u / long(); goal = to; on = false; u = 0; push = 0;
     }
   }
   /** Straight to a page. With `play` its film begins, otherwise it is over. */
   function jump(i, play = false) {
-    i = clamp(i, 0, N - 1); goal = slide = null; v = u = push = 0; wish = false; later = -1; calm = 0; q = Math.min(i, F - 1); on = false; if (play && i > 0 && i < F && !still) { q = i - 1 + EPS; on = true; paused = false; }
+    i = clamp(i, 0, N - 1); goal = slide = null; v = u = push = 0; wish = false; later = -1; calm = 0; q = Math.min(i, F - 1); on = false; if (play && i > 0 && i < F && !still) { q = i - 1 + 2 * EPS; on = true; paused = false; }
     const to = i < F ? 0 : tops[i - F]; if (Math.abs(scrollY - to) > 0.5) scrollTo({ top: to, behavior: 'instant' }); y = scrollY;
   }
 

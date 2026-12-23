@@ -8,7 +8,7 @@ import { createPages } from './pages.js';
 import { createBar } from './bar.js';
 import { createStars } from './stars.js';
 import { createDust } from './dust.js';
-import { AT, CUES, FILMS, reel, looks } from './cues.js';
+import { AT, CUES, FILMS, GREEN, reel, looks } from './cues.js';
 import { watchPulls } from './prs.js';
 import { tone } from './palette.js';
 import { frame as breath, SHEET, MODEL } from './gl.js';
@@ -26,17 +26,18 @@ if (rich && !still) { paper.getContext('webgl2', SHEET); const g = lot.getContex
 const dust = createDust($('#dust'), cell); let flight = null;
 
 /* ---- the pages ---- */
-const NAMES = ['top', 'about', 'drive', 'plan', 'map', 'stars', 'made', 'contact'];
+const NAMES = ['top', 'about', 'drive', 'plan', 'map', 'stars', 'made', 'contact']; if (!still) { NAMES.splice(4, 1); $('#tape a[href="#map"]').remove(); }      // the junction and the city are one page; without motion they are two pictures
+const pageOf = id => NAMES.indexOf(id === 'map' && !still ? 'plan' : id);
 let drive = null, asked = false, cutting = 0;
-const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i > 4 || !!drive?.baked || plain());
+const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || !!drive?.baked || plain());
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
-const pages = createPages({ stage, films: FILMS, below: [made, foot], still, ready, busy: e => stars.busy || !!e.target.closest?.('#dial'), cut }), bar = createBar(barEl, pages);
+const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || !!e.target.closest?.('#dial'), cut }), bar = createBar(barEl, pages);
 const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
 const SWEEPS = [[0.62, 0.46, 0.86], [0.98, 0.66, 0.55], [1, 0.80, 0.50], [0.78, 0.55, 0.80], [0.42, 0.34, 0.62], [0.35, 0.28, 0.56]];
 
 /* ---- state ---- */
-let clock = 0, portrait = null, spots = {}, lift = null, skyAt = -1, skyKey = '', roadTime = 52, shot = null, filmAt = -1, stale = true, told = '', scene = '', hourOf = 0, stops = null, shown = null, width = 0, height = 0, moving = 0, before = -1, pace = 16, kept = -1;
+let clock = 0, portrait = null, spots = {}, lift = null, skyAt = -1, skyKey = '', roadTime = 52, shot = null, filmAt = -1, stale = true, told = '', scene = '', hourOf = 0, stops = null, shown = null, width = 0, height = 0, moving = 0, before = -1, passed = 0, pace = 16, kept = -1;
 let look = { x: 0, y: 0, tx: 0, ty: 0 }, mouse = null, led = 0, hold = null, ring = null, freeze = 0;
 const wakes = new Float32Array(24);
 
@@ -107,7 +108,7 @@ const breeze = dt => { wind = unit(wind + (hushed ? -dt / 0.45 : dt / (performan
 /* ---- links inside the page ---- */
 function visit(id) {
   if (!rich) { const e = document.getElementById(id === 'plan' || id === 'map' ? 'drive' : id); if (e) e.scrollIntoView({ behavior: still ? 'instant' : 'smooth' }); return !!e; }
-  const i = NAMES.indexOf(id); if (i < 0) return false; pages.go(i); if (pages.awaited > 1) callDrive(); return true;
+  const i = pageOf(id); if (i < 0) return false; pages.go(i); if (pages.awaited > 1) callDrive(); return true;
 }
 addEventListener('click', e => {
   const a = e.target.closest?.('a[href^="#"]'); if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return; const id = a.hash.slice(1); if (!visit(id)) return; e.preventDefault(); history.replaceState(null, '', id === 'top' ? location.pathname + location.search : a.hash);
@@ -149,7 +150,7 @@ const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hou
 /* ---- one step of everything that is in view ---- */
 function tick(dt, now) {
   const { H, W } = spots; pages.tick(dt); clock += dt; led -= dt; const air = pages.paused ? 0 : dt, film = pages.time, T = reel(film), past = Math.max(0, scrollY), frozen = looks(film) && !still;
-  moving = T !== before ? 0.12 : moving - dt; before = T; const runs = moving > 0;
+  moving = T !== before ? 0.12 : moving - dt; const runs = moving > 0, rush = Math.abs(film - passed) > dt * 5; before = T; passed = film;      // `rush`: the film is only passed through, on the way to another page
   look.x += (look.tx - look.x) * (1 - Math.exp(-dt * 3)); look.y += (look.ty - look.y) * (1 - Math.exp(-dt * 3));
   const L = T, a = T - AT.draw, t = T - AT.zero, N = T - AT.map;                                  // seconds into the leap, the portrait, the drive, the nightfall
 
@@ -201,13 +202,14 @@ function tick(dt, now) {
 
   /* the drive */
   if (inDrive) {
-    const beat = t >= 11.1 && t <= 12.45 ? '0' : t >= 12.55 && t <= 16.44 ? '1' : t >= CUES.seek[0] - 1 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
+    /* only the words of the page the way leads to, and none while a page is just passed through */
+    const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here > 1 ? '-1' : !here ? (t >= 11.1 && t <= 12.45 ? '0' : '-1') : t >= 12.55 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
     if (frozen && drive?.rush()) stale = true;                                                // the painting stands still: time for what had to be put off
     if (drive && (live || stale || turning || t !== filmAt || !shot)) {
       if (live) roadTime += air; const r = drive.frame({ dt: live ? (pages.paused ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live, hour: time.hour, look, dusk: Math.max(0, N) });
       if (r) { shot = r; stale = false; filmAt = t; }
     }
-    const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.stage; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
+    const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
   } else if (drive && !drive.baked && (!flight?.writing || pages.awaited > 1)) drive.warm();
   const veil = plain() ? span(2.2, 3.4, t) * (1 - span(0.3, 1.4, N)) : 1 - span(1.7, 2.4, N); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
 
@@ -236,7 +238,7 @@ function tick(dt, now) {
   /* the bar */
   const tall = H > W, pale = inDrive && past === 0 && ((t > 2.3 && t < 10.45) || (t > CUES.lights[0] + 0.1 && (tall ? t < CUES.seek[0] : N < 1.4))); if (barEl.classList.contains('pale') !== pale) barEl.classList.toggle('pale', pale);      // light on dark as soon as the lights of the city come on
   const solid = rich && spots.made - past < H - 24 && footTop > H - 24; if (barEl.classList.contains('solid') !== solid) barEl.classList.toggle('solid', solid);      // the list runs on underneath the bar
-  const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); bar.tick(dt, early || root.classList.contains('cut')); if (pages.page !== kept) { kept = pages.page; keep('sessionStorage', 'page', kept); }
+  const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); bar.tick(dt, early || root.classList.contains('cut')); if (pages.page !== kept) { kept = pages.page; keep('sessionStorage', 'at', kept); }
 }
 
 /* ---- begin ---- */
@@ -244,7 +246,7 @@ if (rich) history.scrollRestoration = 'manual';
 setLanguage(root.dataset.lang); resize();
 new ResizeObserver(survey).observe(document.body); addEventListener('resize', resize);
 document.fonts?.ready.then(() => { survey(); fitDrive(); fitStars(); });
-{ const again = performance.getEntriesByType?.('navigation')[0]?.type, page = rich && (again === 'reload' || again === 'back_forward') ? +keep('sessionStorage', 'page') : 0; if (page > 0) pages.jump(page); else if (location.hash.length > 1) { const i = rich ? NAMES.indexOf(location.hash.slice(1)) : -1; if (i >= 0) pages.jump(i, true); else visit(location.hash.slice(1)); } }
+{ const again = performance.getEntriesByType?.('navigation')[0]?.type, page = rich && (again === 'reload' || again === 'back_forward') ? +keep('sessionStorage', 'at') : 0; if (page > 0) pages.jump(page); else if (location.hash.length > 1) { const i = rich ? pageOf(location.hash.slice(1)) : -1; if (i >= 0) pages.jump(i, true); else visit(location.hash.slice(1)); } }
 
 /** Resolves once a few pictures in a row have come on time. */
 const calm = most => new Promise(done => { const t0 = performance.now(); let last = t0, good = 0; const step = now => { good = now - last < 21 ? good + 1 : 0; last = now; if (good > 4 || now - t0 > most) done(); else requestAnimationFrame(step); }; requestAnimationFrame(step); });
