@@ -7,13 +7,13 @@ const mix = (a, b, t) => a + (b - a) * t, smooth = (a, b, t) => { const k = Math
 export const VIEW = (50 * Math.PI) / 180;
 const S = Math.sin(VIEW), C = Math.cos(VIEW);
 export const toRF = (x, z) => [x * S + z * C, x * C - z * S], fromRF = (r, f) => [r * S + f * C, r * C - f * S];
-const AREA = { r0: -2000, r1: 6700, f0: -1800, f1: 5300 };
+const AREA = { r0: -6900, r1: 2000, f0: -7900, f1: 1800 };      // the junction lies in its upper right corner
+/** Nobody ever sees the lower left of it: a wide picture shows the upper part, an upright one the right. */
+const unseen = (r, f) => r < -4100 && f < -5300;
 /** Metres per second on a lane, a street and an avenue, compared with a lane. */
 export const PACE = [1, 1.3, 1.75];
-/** Where our car waits for a way: the first crossing west of the junction. */
-export const START = [-238, 0];
-export const RIVER = { half: 84, bank: 20, line: [[250, 6300], [620, 5200], [560, 4300], [1130, 3650], [1010, 2950], [1480, 2330], [2250, 2420], [2960, 2060], [3170, 1420], [2700, 890], [1960, 760], [1640, 240], [2060, -420], [2830, -700], [3180, -1400], [3050, -2600]], bridges: [0.225, 0.392, 0.735, 0.865] };
-const PARKS = [[640, 1560, 250, 170, 0.3], [4300, 900, 330, 210, -0.4], [3560, 3650, 300, 230, 0.7], [-900, 2600, 300, 260, 0.2], [5400, 2300, 260, 300, 0.1], [700, -900, 240, 200, 0.5], [2350, 1560, 170, 120, 0.2], [2150, 4300, 330, 200, -0.2], [4600, -900, 320, 240, 0.3]];
+export const RIVER = { half: 84, bank: 20, line: [[-90, -8900], [-420, -7600], [-250, -6300], [-620, -5200], [-560, -4300], [-1130, -3650], [-1010, -2950], [-1480, -2330], [-2250, -2420], [-2960, -2060], [-3170, -1420], [-2700, -890], [-1960, -760], [-1640, -240], [-2060, 420], [-2830, 700], [-3180, 1400], [-3050, 2600]], bridges: [0.17, 0.361, 0.499, 0.782, 0.889] };
+const PARKS = [[-640, -1560, 250, 170, 0.3], [-4300, -900, 330, 210, -0.4], [-3560, -3650, 300, 230, 0.7], [900, -2600, 300, 260, 0.2], [-5400, -2300, 260, 300, 0.1], [-700, 900, 240, 200, 0.5], [-2350, -1560, 170, 120, 0.2], [-2150, -4300, 330, 200, -0.2], [-4600, 900, 320, 240, 0.3], [-1850, -6250, 330, 230, 0.3], [420, -6900, 280, 330, -0.2]];
 
 /** Streets bend a little, but not near the junction. */
 const warp = (x, z) => { const s = smooth(320, 1100, Math.hypot(x, z)); return [x + s * (52 * Math.sin(z / 430 + 0.8) + 24 * Math.sin(z / 210 + x / 390)), z + s * (48 * Math.sin(x / 470 - 0.5) + 22 * Math.sin(x / 190 + z / 350))]; };
@@ -41,14 +41,15 @@ function clip(poly, nx, nz, c, tag) {
   const o = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], p = a[0] * nx + a[1] * nz - c, q = b[0] * nx + b[1] * nz - c, at = p / (p - q), cut = [a[0] + (b[0] - a[0]) * at, a[1] + (b[1] - a[1]) * at]; if (p <= 0) { o.push(a); if (q > 0) o.push([...cut, tag]); } else if (q <= 0) o.push([...cut, a[2]]); } return o;
 }
 
-export function buildCity() {
-  const roll = dice(90210), X = [], Z = [], links = [], node = (x, z) => { X.push(x); Z.push(z); return X.length - 1; };
+export function buildCity(seed = 50) {      // of 360 cities the one where the fastest way goes on where the car was heading, in every window
+  const roll = dice(seed), ALONG = 1250, X = [], Z = [], links = [], node = (x, z) => { X.push(x); Z.push(z); return X.length - 1; };
 
-  /* ---- districts: every place belongs to the nearest of a few dozen middles ---- */
-  const seeds = [[0, 0]], cols = 7, rows = 6; for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) { const r = mix(AREA.r0, AREA.r1, (i + 0.5 + (roll() - 0.5) * 0.72) / cols), f = mix(AREA.f0, AREA.f1, (j + 0.5 + (roll() - 0.5) * 0.72) / rows); if (Math.hypot(r, f) > 980) seeds.push(fromRF(r, f)); }
+  /* ---- districts: every place belongs to the nearest of a few dozen middles; none of them so close to the road our car leaves on that it would end early ---- */
+  const seeds = [[0, 0]], cols = 7, rows = 8; for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) { const r = mix(AREA.r0, AREA.r1, (i + 0.5 + (roll() - 0.5) * 0.72) / cols), f = mix(AREA.f0, AREA.f1, (j + 0.5 + (roll() - 0.5) * 0.72) / rows); const [x, z] = fromRF(r, f); if (Math.hypot(r, f) > 980 && Math.hypot(x + ALONG, z) > ALONG) seeds.push([x, z]); }
   const edges = new Map(), corners = new Map(), outer = [[AREA.r0, AREA.f0], [AREA.r1, AREA.f0], [AREA.r1, AREA.f1], [AREA.r0, AREA.f1]].map(([r, f]) => [...fromRF(r, f), -1]);
   const corner = p => { const k = `${Math.round(p[0])},${Math.round(p[1])}`; if (!corners.has(k)) corners.set(k, node(p[0], p[1])); return corners.get(k); };
   seeds.forEach(([sx, sz], d) => {
+    if (unseen(...toRF(sx, sz))) return;
     let poly = outer; seeds.forEach(([tx, tz], e) => { if (e === d || poly.length < 3) return; const nx = tx - sx, nz = tz - sz; if (Math.hypot(nx, nz) < 5200) poly = clip(poly, nx, nz, (tx * tx + tz * tz - sx * sx - sz * sz) / 2, e); }); if (poly.length < 3) return;
     const turn = d ? (Math.floor(roll() * 5) * 0.31 + roll() * 0.16) : 0, c = Math.cos(turn), s = Math.sin(turn), local = poly.map(([x, z]) => [(x - sx) * c + (z - sz) * s, -(x - sx) * s + (z - sz) * c]), size = d ? 60 + roll() * 26 : 0;
     /** Lines across the district: [place, class]. The first district has the junction's own two roads. */
@@ -84,7 +85,9 @@ export function buildCity() {
 
   const id = new Int32Array(X.length).fill(-1), xy = []; let n = 0; for (let i = 0; i < X.length; i++) if (on[i]) { id[i] = n++; xy.push(X[i], Z[i]); } const list = kept.filter(([a]) => on[a]), m = list.length, ends = new Int32Array(m * 2), kind = new Uint8Array(m), first = new Int32Array(n + 1); list.forEach(([a, b, k], i) => { ends[i * 2] = id[a]; ends[i * 2 + 1] = id[b]; kind[i] = k; first[id[a] + 1]++; first[id[b] + 1]++; }); for (let i = 0; i < n; i++) first[i + 1] += first[i];
   const fill = first.slice(), to = new Int32Array(m * 2), by = new Int32Array(m * 2); for (let i = 0; i < m; i++) { const a = ends[i * 2], b = ends[i * 2 + 1]; to[fill[a]] = b; by[fill[a]++] = i; to[fill[b]] = a; by[fill[b]++] = i; }
-  const start = id[nearest(...START, on)]; return { n, xy: new Float32Array(xy), m, ends, kind, first, to, by, hub: id[hub], start, bridges: bridges.map(([a, b]) => [id[a], id[b]]), river: { p: bed.p, half: bed.p.map((_, i) => bed.wide((i / (bed.p.length - 1)) * bed.length)) }, parks: PARKS };
+  // the road our car leaves on, crossing by crossing: always straight on, westwards
+  const west = [hub]; for (let u = hub, dx = -1, dz = 0; ;) { let best = -1, most = 0.9, x = 0, z = 0; for (const [v, i] of next[u]) { const a = X[v] - X[u], b = Z[v] - Z[u], l = Math.hypot(a, b), c = (a * dx + b * dz) / l; if (c > most && kept[i][2] > 1) { most = c; best = v; x = a / l; z = b / l; } } if (best < 0 || west.length > 40) break; west.push(best); u = best; dx = x; dz = z; }
+  return { n, xy: new Float32Array(xy), m, ends, kind, first, to, by, hub: id[hub], west: west.map(i => id[i]), bridges: bridges.map(([a, b]) => [id[a], id[b]]), river: { p: bed.p, half: bed.p.map((_, i) => bed.wide((i / (bed.p.length - 1)) * bed.length)) }, parks: PARKS };
 }
 
 /* ---- what stands between the streets ---- */
@@ -97,11 +100,11 @@ const inset = (poly, by) => { let o = poly; const sign = area(poly) > 0 ? 1 : -1
 class Heap { constructor(T, n) { this.a = new T(n); this.n = 0; } push(...v) { if (this.n + v.length > this.a.length) { const b = new this.a.constructor(this.a.length * 2); b.set(this.a); this.a = b; } for (const x of v) this.a[this.n++] = x; } get data() { return this.a.slice(0, this.n); } }
 
 /**
- * Houses, lamps and traffic for the part of the city inside `rect`, [r0, r1, f0, f1] as seen by the camera.
+ * Houses, lamps and traffic for the part of the city inside `rects`, each [r0, r1, f0, f1] as seen by the camera.
  * `house`: x and z in half metres, height, tone (200 and more: stands where the junction's model is), which way the wall looks (0 a roof), a random byte and above it the distance from the junction in 6 m; `wire`: edges of what stands near the junction, and that distance in metres (-1: lies flat), behind the point how early its lights come on; `glow`: x, y, z, colour, size, phase; `cars`: from, to, phase, seconds for the way, colour.
  */
-export function furnish(net, rect = [-1500, 5900, -1300, 4500]) {
-  const { n, xy, first, to, by, kind, ends } = net, roll = dice(77), slots = new Int32Array(to.length), rank = new Int32Array(to.length), twin = new Int32Array(to.length), [r0, r1, f0, f1] = rect, seen = (x, z) => { const [r, f] = toRF(x, z); return r > r0 && r < r1 && f > f0 && f < f1; };
+export function furnish(net, rects = [[-6200, 1500, -4700, 1300], [-3700, 1300, -7700, -4700]]) {
+  const { n, xy, first, to, by, kind, ends } = net, roll = dice(77), slots = new Int32Array(to.length), rank = new Int32Array(to.length), twin = new Int32Array(to.length), seen = (x, z) => { const [r, f] = toRF(x, z); return rects.some(([r0, r1, f0, f1]) => r > r0 && r < r1 && f > f0 && f < f1); };
   for (let u = 0; u < n; u++) { const l = []; for (let q = first[u]; q < first[u + 1]; q++) l.push([Math.atan2(xy[to[q] * 2 + 1] - xy[u * 2 + 1], xy[to[q] * 2] - xy[u * 2]), q]); l.sort((a, b) => a[0] - b[0]); l.forEach(([, q], i) => { slots[first[u] + i] = q; rank[q] = i; }); for (let q = first[u]; q < first[u + 1]; q++) for (let p = first[to[q]]; p < first[to[q] + 1]; p++) if (by[p] === by[q]) twin[q] = p; }
   const house = new Heap(Int16Array, 6e5), idx = new Heap(Uint32Array, 4e5), glow = new Heap(Float32Array, 9e4), cars = new Heap(Float32Array, 4e4), wire = new Heap(Float32Array, 6e4), green = [], done = new Uint8Array(to.length); let count = 0;
   const corner = (x, z, h, tone, look, seed) => { house.push(Math.round(x * 2), Math.round(z * 2), h, tone, look, seed); return count++; }, toCam = [-C, S];                          // the camera stands on this side
@@ -115,7 +118,7 @@ export function furnish(net, rect = [-1500, 5900, -1300, 4500]) {
   };
   const split = (poly, least, out, deep = 0) => { const s = Math.abs(area(poly)); if (s < least || deep > 5) { out.push(poly); return; } let ax = 1, az = 0, long = 0; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > long) { long = l; ax = (b[0] - a[0]) / l; az = (b[1] - a[1]) / l; } }
     const reach = (x, z) => { const v = poly.map(p => p[0] * x + p[1] * z); return [Math.min(...v), Math.max(...v)]; }; let [lo, hi] = reach(ax, az); const [l2, h2] = reach(-az, ax); if (h2 - l2 > hi - lo) { [ax, az] = [-az, ax]; lo = l2; hi = h2; } const c = mix(lo, hi, 0.38 + roll() * 0.24); for (const w of [1, -1]) { const p = clip(poly, ax * w, az * w, c * w, 0); if (p.length > 2) split(p, least * (0.8 + roll() * 0.5), out, deep + 1); } };
-  const heart = (x, z) => { const [r, f] = toRF(x, z), g = (a, b, w) => Math.exp(-((r - a) ** 2 + (f - b) ** 2) / (w * w)); return Math.min(1, g(4150, 2350, 620) + 0.8 * g(1750, 1650, 520) + 0.6 * g(500, 700, 430)); };
+  const heart = (x, z) => { const [r, f] = toRF(x, z), g = (a, b, w) => Math.exp(-((r - a) ** 2 + (f - b) ** 2) / (w * w)); return Math.min(1, g(-4150, -2350, 620) + 0.8 * g(-1750, -1650, 520) + 0.6 * g(-500, -700, 430)); };
 
   for (let h0 = 0; h0 < to.length; h0++) {
     if (done[h0]) continue; const face = [], along = []; let q = h0, u = to[twin[h0]]; while (!done[q] && face.length < 60) { done[q] = 1; face.push([xy[u * 2], xy[u * 2 + 1]]); along.push(kind[by[q]]); const v = to[q], deg = first[v + 1] - first[v]; u = v; q = slots[first[v] + ((rank[twin[q]] + deg - 1) % deg)]; }
@@ -129,5 +132,5 @@ export function furnish(net, rect = [-1500, 5900, -1300, 4500]) {
   // cars: on avenues and wider streets, on the right of the road
   for (let e = 0; e < net.m; e++) { const k = kind[e]; if (!k) continue; const a = ends[e * 2], b = ends[e * 2 + 1], ax = xy[a * 2], az = xy[a * 2 + 1], bx = xy[b * 2], bz = xy[b * 2 + 1]; if (!seen((ax + bx) / 2, (az + bz) / 2)) continue; const l = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / l, nz = (bx - ax) / l, off = WIDE[k] * 0.45;
     for (const w of [1, -1]) { const [px, pz, qx, qz] = w > 0 ? [ax, az, bx, bz] : [bx, bz, ax, az], away = (qx - px) * C - (qz - pz) * S > 0; let m = (l / (k > 1 ? 62 : 150)) * (0.7 + roll() * 0.6); for (; m > 0; m--) if (m >= 1 || roll() < m) cars.push(px + nx * off * w, pz + nz * off * w, qx + nx * off * w, qz + nz * off * w, roll(), l / (k > 1 ? 26 + roll() * 10 : 17), away ? 1 : 0, roll()); } }
-  return { house: house.data, idx: idx.data, count, glow: glow.data, cars: cars.data, wire: wire.data, green: green.map(p => Float32Array.from(p)), rect };
+  return { house: house.data, idx: idx.data, count, glow: glow.data, cars: cars.data, wire: wire.data, green: green.map(p => Float32Array.from(p)) };
 }

@@ -22,7 +22,7 @@ export function createBar(box, pages) {
       awake -= dt; const p = pages.place / last, i = pages.page;
       if (Math.abs(p - shown) > 1e-5) { shown = p; run.style.transform = `scaleX(${p.toFixed(5)})`; head.style.transform = `translate3d(${(p * wide).toFixed(2)}px,0,0)`; }
       if (i !== here) { here = i; stars.forEach((s, k) => { s.classList.toggle('past', k < i); if (k === i) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current'); }); }
-      const next = pages.awaited > 0 ? pages.awaited : !wait && pages.resting && !pages.last && pages.calm > (i ? 2.6 : 0.8) ? i + 1 : -1; if (next !== cue) { stars[cue]?.classList.remove('next'); cue = next; stars[cue]?.classList.add('next'); }      // the page is over: the next star beckons
+      const next = pages.awaited > 0 ? pages.awaited : !wait && !pages.last ? i + 1 : -1; if (next !== cue) { stars[cue]?.classList.remove('next'); cue = next; stars[cue]?.classList.add('next'); }      // the page is over: the next star beckons
       const sign = pages.last ? 'again' : pages.paused || pages.resting ? 'play' : 'pause', now = `${sign} ${awake > 0}`; if (now !== state) { state = now; play.dataset.sign = sign; play.setAttribute('aria-label', { again: '从头再看 From the start', play: '继续 Go on', pause: '暂停 Pause' }[sign]); box.classList.toggle('awake', awake > 0); }
     },
   };

@@ -6,8 +6,9 @@ import { order } from './maker.js';
 import { look as aim, lens, mul, ortho } from './kit.js';
 import { loadFlow } from './flow.js';
 import { createTraffic, chosenRoad, track } from './traffic.js';
-import { START, VIEW } from './city.js';
+import { VIEW } from './city.js';
 import { search, nearest } from './search.js';
+import { strike } from './relief.js';
 import { createNight, looked } from './night.js';
 import { createMist } from './mist.js';
 import { CUES } from '../cues.js';
@@ -15,7 +16,7 @@ import { tone, light } from '../palette.js';
 import { picture, numbers, rehearsal, frame as breath } from '../gl.js';
 
 const { painted: PAINTED, wipe: WIPE, walk: WALK, lift: LIFT, aside: ASIDE, plane: PLANE, think: THINK, go: GO, climb: CLIMB, again: AGAIN, lights: LIGHTS, melt: MELT, swap: SWAP, seek: SEEK, leave: LEAVE, end: END } = CUES;
-const HASTE = 2.9, LONG = SEEK[1] - SEEK[0], TRACE = [0.15, 1.15], AFTER = LEAVE - SEEK[1], POP = 1.15, PARK = [18.55, 20.35];      // how much faster our car leaves than it would; seconds a search takes, then the way back along the trail, then our car sets off; how long before a search its star comes out; from when on our car slows down for the crossing where the search begins, and when it is there
+const HASTE = 2.9, LONG = SEEK[1] - SEEK[0], TRACE = [0.05, 0.65], AFTER = LEAVE - SEEK[1], POP = 1.15, SHORT = 8, WITS = 2.2;      // how much faster our car leaves than it would; seconds a search takes, then the way back along the trail, then our car sets off; how long before a search its star comes out; how many metres before the crossing where the search begins our car stands; how fast it thinks
 
 const STROKES = 6, PACE = 0.42;                        // the broad strokes that lay the painting down, one after the other
 const unit = t => Math.min(1, Math.max(0, t)), soft = t => { t = unit(t); return t * t * t * (t * (6 * t - 15) + 10); }, span = (a, b, t) => soft((t - a) / (b - a)), mix = (a, b, t) => a + (b - a) * t, part = ([a, b], t) => unit((t - a) / (b - a));
@@ -43,7 +44,7 @@ export async function createDrive(canvas, { still = false } = {}) {
   const T = createTraffic(); for (let i = 0; i < 900; i++) { T.step(1 / 40); if (i % 45 === 44) await breath(); } const bakeSome = R.bake(ground, town.mesh, [ground], greens), lamps = new Float32Array(48); town.lamps.forEach((p, i) => lamps.set(p, i * 3)); await breath();
   const dark = await createNight(gl, { net, town: city }), mist = await createMist(gl);
 
-  let W = 0, H = 0, room = { share: 1, right: 0.34, reach: 0.3, words: [0.3, 0.5], floor: 0.045 }, sharp = 1, baked = false, clock = 0, mind = null, view = null, right = [1, 0, 0], up = [0, 1, 0], last = 0, pace = 0.0167, frames = 0, M = null, moodAt = -1, posed = false, patience = 0, gust = 0, empty = false, ride = null, start = 0, seenAt = 0, extra = 0, job = null, spare = null, home = null, hazeAt = -1, hazy = false;
+  let W = 0, H = 0, room = { share: 1, right: 0.34, reach: 0.3, words: [0.3, 0.5], floor: 0.045, foot: 0.1 }, sharp = 1, baked = false, clock = 0, mind = null, view = null, right = [1, 0, 0], up = [0, 1, 0], last = 0, pace = 0.0167, frames = 0, M = null, moodAt = -1, posed = false, patience = 0, gust = 0, empty = false, ride = null, start = 0, seenAt = 0, extra = 0, job = null, spare = null, home = null, hazeAt = -1, hazy = false, gate = 1, zoom = 3.4, seen = null, nearer = 1.25, reach = () => 1.25;      // gate: the crossing on the road out of the junction where our car stops; zoom: how much smaller everything becomes on the way up, as a logarithm; seen: the camera of the last picture; nearer: how much larger things are for a visitor who has clicked on them, as a logarithm; reach: the same for somebody who wants to see so many metres
   const P = { data: new Float32Array(240000), low: 0, end: 0 }, S = { data: new Float32Array(11 * 4600), n: 0 };
 
   /* ---- what the model does ---- */
@@ -92,24 +93,30 @@ export async function createDrive(canvas, { still = false } = {}) {
   }
 
   /* ---- cameras: the painting's, the bird's, the one high above the city, and the ways between them ---- */
-  const high = () => { const tall = room.share < 1; return { tall, big: tall ? Math.min(1.7, Math.max(1, W / 390)) : Math.min(1.8, Math.max(0.82, Math.min(W / 1728, H / 1000))), grain: Math.max(tall ? 0.128 : 0.18, Math.sqrt((W * H * room.share) / 1.947e7)), from: tall ? [0.16, 0.82 * room.share] : [0.15, 0.80], to: tall ? [0.84, 0.17 * room.share] : [0.855, 0.185] }; };      // how large car and star are; pixels a metre above the city; where on the picture the car stands and where its star
-  function shoot(t, look, car, drop = 0) {
+  const high = () => { const tall = room.share < 1; return { tall, big: tall ? Math.min(1.7, Math.max(1, W / 390)) : Math.min(1.8, Math.max(0.82, Math.min(W / 1728, H / 1000))), grain: Math.max(tall ? 0.128 : H < 500 ? 0.14 : 0.18, Math.sqrt((W * H * room.share) / 1.947e7)), hub: tall ? [0.85, 0.12 * room.share] : [0.90, 0.12], out: (tall ? 0.235 : 0.165) * W, to: tall ? [[0.16, 0.82], [0.16, 0.75], [0.16, 0.67]] : [[0.145, 0.80], [0.145, 0.74], [0.145, 0.68], [0.30, 0.80], [0.145, 0.60]] }; };      // how large car and star are; pixels a metre above the city; where on the picture the junction ends up, how many pixels from it our car stops, and where its star may come out, the best place first
+  /** `guest`: a visitor's own hands, see visit.js. */
+  function shoot(t, look, drop = 0, guest = null) {
     const a = W / H, tall = room.share < 1, lie = tall ? 1 - room.share : 0, { art, pic, near } = tall ? SHOTS.tall : SHOTS.wide, crop = Math.min(1, a / art), open = Math.tan((pic.fov * RAD) / 2) * Math.min(1, art / a);
     const u = part(LIFT, t), round = soft(part(WALK, t)), base = { az: mix(pic.az, near.az, round), el: mix(pic.el, near.el, round), dist: mix(pic.dist, near.dist, round), at: pic.at.map((q, i) => mix(q, near.at[i], round)) }, k = steady(part(CLIMB, t)), plan = span(12.6, 15.6, t), idle = span(9.5, 12, t) * (1 - span(0, 0.5, k));
     const alone = 1 - soft(part(ASIDE, t)), beside = tall ? Math.max(118, 108 * a / room.share) : Math.max(165, 104 * a, 120.2 / (0.962 - room.reach)), slim = tall ? unit((0.75 - a) / 0.25) : 0, solo = tall ? Math.max(mix(115, 111, slim), 87 * a / (0.95 - room.floor)) : Math.max(124, 87 * a / (0.974 - room.floor)), breadth = mix(beside, solo, alone), across = breadth * mix(1, tall ? 1 : 0.94, plan), half = Math.tan(8.5 * RAD), far = across / 2 / a / half, e = soft(u), swing = soft(tall ? (u - 0.22) * 1.35 : u * 1.6), rise = soft(u * (tall ? 2.6 : 1.3)), centre = soft((u - 0.34) * 1.52);      // round to the open corner first: the signals' arms are in the way. The camera of a tall picture stands farther off, among the trees: it goes back over the crossing and up before it turns
-    const bird = { az: 43 + 5 * plan + (Math.sin(clock * 0.21) * 0.8 - look.x * 7) * idle, el: 34 + 9 * Math.max(plan, slim) + (Math.sin(clock * 0.17) * 0.5 - look.y * 4) * idle };
+    const hands = guest ? span(LIFT[1] - 1, LIFT[1], t) * (1 - span(13.2, 14.8, t)) : 0, bird = { az: 43 + 5 * plan + (Math.sin(clock * 0.21) * 0.8 - look.x * 7) * idle + (guest?.az ?? 0) * hands, el: 34 + 9 * Math.max(plan, slim) + (Math.sin(clock * 0.17) * 0.5 - look.y * 4) * idle + (guest?.el ?? 0) * hands };
     let az = mix(base.az, bird.az, swing) * RAD, el = mix(base.el, bird.el, rise) * RAD, dist = Math.exp(mix(Math.log(base.dist), Math.log(far), e)), wide = Math.exp(mix(Math.log(open), Math.log(half), e));
     const nest = tall ? [0, 3, 0] : [-6 * plan, 0.4, 4 * plan]; let at = base.at.map((q, i) => mix(q, nest[i], centre)), sx = mix(mix(0, tall ? 0 : 0.22, round), tall ? 0 : (1 - alone) * Math.max(mix(0.225 + 2 * (room.right - 0.322), room.right, span(1.65, 2, a)), 2 * (room.reach + 0.02 + 60.1 / beside) - 1), e), sy = mix(0, mix(tall ? lie - 0.02 : -0.07, room.floor + (tall ? 0.03 : -0.026) - mix(1.7, -4, slim) * a / solo, alone), e); if (!tall) sx -= 2 * plan * Math.max(0, (sx + 1) / 2 + 58.3 / across - 0.972);      // its corner on the right stays inside the picture
     const back = () => [-Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)], turn = () => { right = [Math.sin(az), 0, Math.cos(az)]; up = [Math.cos(az) * Math.sin(el), Math.cos(el), -Math.sin(az) * Math.sin(el)]; }, frame = () => { const b = back(), f = b.map(v => -v), x = right.map(q => q * wide * a), y = up.map(q => q * wide); return [x, y, f.map((q, i) => q - x[i] * sx - y[i] * sy)]; };
-    if (k > 0) {                                             // up and up: the view widens evenly, the junction stays in it and becomes small, and our car travels to its place at the lower left
-      const c = high(), w0 = 2 * dist * wide * a, w1 = W / c.grain, spot = (() => { turn(); const v = mul(lens(2 * Math.atan(wide), a, 1, 2 * dist, sx, sy), aim(back().map((q, i) => at[i] + q * Math.exp(mix(Math.log(dist), Math.log(dist * w1 / w0), k))), at)); return project(car[0], 0, car[1], v); })();
+    reach = (w, h = w) => Math.log(across / Math.max(w, h * Math.min(2.4, a))); nearer = reach(27);
+    if (hands && guest.p && guest.k > 0) {                       // closer to one spot: at first it stays where it is on the picture, then it comes to the place it is meant to have
+      turn(); const b = back(), [X, Y, Z] = frame(), v = guest.p.map((q, i) => q - at[i] - b[i] * dist), dot = q => v[0] * q[0] + v[1] * q[1] + v[2] * q[2], d = -dot(b), w = smooth((guest.k * hands - 0.06) / 0.94), nx = mix(dot(right) / (d * wide * a) + sx, guest.q[0], w), ny = mix(dot(up) / (d * wide) + sy, guest.q[1], w), less = Math.exp(-guest.k * hands * nearer);
+      dist *= less; at = guest.p.map((q, i) => q - (Z[i] + X[i] * nx + Y[i] * ny) * d * less - b[i] * dist);
+    }
+    if (k > 0) {                                             // up and up: the view widens evenly, and the junction, which always stays in it, becomes small and goes into the upper right corner: the land our car drives into opens before it
+      const c = high(), w0 = 2 * dist * wide * a, w1 = W / c.grain, spot = (() => { turn(); const v = mul(lens(2 * Math.atan(wide), a, 1, 2 * dist, sx, sy), aim(back().map((q, i) => at[i] + q * Math.exp(mix(Math.log(dist), Math.log(dist * w1 / w0), k))), at)); return project(0, 0, 0, v); })(); zoom = Math.log(w1 / w0);
       az = mix(az, VIEW, k); el = mix(el, 57 * RAD, soft(k)); wide = mix(wide, Math.tan(12 * RAD), k); sx *= 1 - k; sy = mix(sy, tall ? lie : 0, k); dist = Math.exp(mix(Math.log(w0), Math.log(w1), k)) / 2 / a / wide; turn();
-      const m = soft(k * 1.25), px = [mix(spot.x, c.from[0] * W, m), mix(spot.y, c.from[1] * H, m)], [X, Y, Z] = frame(), n = [(px[0] / W) * 2 - 1, 1 - (px[1] / H) * 2], ray = Z.map((q, i) => q + X[i] * n[0] + Y[i] * n[1]), b = back(), y0 = mix(at[1], 0, k), r = (-y0 - b[1] * dist) / ray[1]; at = [car[0] - ray[0] * r - b[0] * dist, y0, car[1] - ray[2] * r - b[2] * dist];
+      const m = soft((t - CLIMB[0]) / 2.7), px = [mix(spot.x, c.hub[0] * W, m), mix(spot.y, c.hub[1] * H, m)], [X, Y, Z] = frame(), n = [(px[0] / W) * 2 - 1, 1 - (px[1] / H) * 2], ray = Z.map((q, i) => q + X[i] * n[0] + Y[i] * n[1]), b = back(), y0 = mix(at[1], 0, k), r = (-y0 - b[1] * dist) / ray[1]; at = [-ray[0] * r - b[0] * dist, y0, -ray[2] * r - b[2] * dist];
     }
     sy -= 2 * drop; turn(); const eye = back().map((q, i) => at[i] + q * dist), fov = 2 * Math.atan(wide), [, Y, Z] = frame(), foot = k > 0 ? 0.8 * eye[1] / (Y[1] - Z[1]) : 1e9; view = mul(lens(fov, a, Math.min(foot, mix(Math.max(0.3, dist - 130), dist * 0.5, k)), mix(dist + (u <= 0 ? 390 : 170), dist * 2.2, k), sx, sy), aim(eye, at));      // foot: the houses at the lower edge of a tall picture are nearer than its middle
     // the sky shader looks the same way
     const focal = 0.5 / wide, yaw = az - pic.az * RAD, pitch = -el, glide = (x, y, seen) => (yaw > 0.9 ? { seen: 0 } : { x: 0.5 + sx / 2 + (focal * Math.tan(x + yaw)) / a, y: focal * Math.tan(y - pitch), seen }), q = tone.key, c = Math.cos(yaw), s = Math.sin(yaw);
-    return { eye, dist, az, el, sx, sy, k, behind: frame(), metre: (H / 2 / wide) / dist,
+    return { eye, dist, az, el, sx, sy, k, close: unit((guest?.k ?? 0) * hands), behind: frame(), metre: (H / 2 / wide) / dist,
       sky: { cam: { focal, pitch, yaw, height: 13 * soft(u * 1.1), offset: sx / 2 }, shift: sy / 2, light: [q[0] * c + q[2] * s, q[1], -q[0] * s + q[2] * c], disc: glide(tall ? 0.13 : 0.27, 0.19, tone.sun.seen), orb: glide(tall ? 0.09 : 0.2, 0.24, tone.moon.seen) }, fit: a >= art ? [1, art / a, 0, 0.5 - art / a / 2] : [crop, 1, 0.5 - crop / 2, 0] };
   }
 
@@ -119,46 +126,63 @@ export async function createDrive(canvas, { still = false } = {}) {
   /* ---- the search: in the film once, and then again and again, from one end of the picture to the other ---- */
   /** The spot on the ground under a place on the picture, once the camera is up there. */
   const under = ([x, y]) => { const [X, Y, Z] = home.behind, n = [x * 2 - 1, 1 - y * 2], ray = Z.map((q, i) => q + X[i] * n[0] + Y[i] * n[1]), r = -home.eye[1] / ray[1]; return [home.eye[0] + ray[0] * r, home.eye[2] + ray[2] * r]; };
-  function errand(from, to) {
-    const goal = nearest(net, ...to, i => i !== from && net.first[i + 1] - net.first[i] > 2), q = search(net, from, goal); q.way = track(q.path.map(i => [net.xy[i * 2], net.xy[i * 2 + 1]])); q.from = from; q.end = goal; q.ride = Math.min(11, Math.max(5, q.way.length / (0.28 * W / high().grain / 1.9))); return q;
+  /** `lead`: places our car has just come through, so that it goes on from there and does not turn on the spot. */
+  function errand(from, to, lead = []) {
+    const goal = nearest(net, ...to, i => i !== from && net.first[i + 1] - net.first[i] > 2), q = search(net, from, goal); const line = [...lead, ...q.path.map(crossing)]; q.lead = 0; for (let i = 0; i < lead.length; i++) q.lead += Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]); if (lead.length) q.lead -= SHORT; q.way = track(line); q.from = from; q.end = goal; q.ride = Math.min(8.5, Math.max(3.6, q.way.length / (0.28 * W / high().grain / 1.4))); return q;
   }
-  function plan() { const cam = view; shoot(END, { x: 0, y: 0 }, START); home = shoot(END, { x: 0, y: 0 }, START); home.view = view; view = cam; const c = high(), first = errand(net.start, under(c.to)); job = { q: first, first, no: 0, zero: 0, part: 1 }; dark.load(first); dark.forget(); hazeAt = -1; spare = null; }
+  const crossing = i => [net.xy[i * 2], net.xy[i * 2 + 1]];
+  /** The first of these places on the picture to which the way does not run underneath the words or the bar and, after `lead`, does not begin with a sharp turn; otherwise the one where that is least. */
+  function clear(from, places, lead = []) {
+    let best = null, least = 1e9; for (const [x, y] of places) {
+      const q = errand(from, under([x, y * room.share]), lead), line = q.path.map(crossing), p = line[0], way = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const low = Math.max(...line.map(([a, b]) => project(a, 0, b, home.view).y)) / H - (room.share < 1 ? room.share : 1 - room.foot), bend = lead.length ? Math.acos(Math.cos(way(p, line.find(l => Math.hypot(l[0] - p[0], l[1] - p[1]) > 450) ?? line.at(-1)) - way(lead[0], p))) : 0;
+      const bad = Math.max(0, low) + Math.max(0, bend - 0.95); if (bad < least) { least = bad; best = q; } if (bad <= 0) break;
+    }
+    return best;
+  }
+  function plan() {
+    const cam = view; home = shoot(END, { x: 0, y: 0 }); home.view = view; view = cam; const c = high(), road = net.west.map(crossing), out = project(0, 0, 0, home.view); gate = 1; for (let i = 2, best = 1e9; i < road.length - 1; i++) { const p = project(road[i][0], 0, road[i][1], home.view), d = Math.abs(Math.hypot(p.x - out.x, p.y - out.y) - c.out); if (d < best) { best = d; gate = i; } }
+    const first = clear(net.west[gate], c.to, [road[gate - 1]]); job = { q: first, first, no: 0, zero: 0, part: 1 }; dark.load(first); dark.road(road.slice(0, gate + 1)); dark.forget(); hazeAt = -1; spare = null;
+  }
   /** Everything about the search `sec` seconds after it began. */
   function hunt(sec) {
-    const { q, part: shown } = job, after = sec - LONG, go = after - AFTER, u = unit(go / q.ride), s = q.way.length * steady(u, 0.12, 0.16), there = go - q.ride, away = 1 - span(0.1, 0.9, there);
-    return { q, sec, long: LONG, part: shown * away, cool: span(0.1, 1.3, after), traced: unit((after - TRACE[0]) / (TRACE[1] - TRACE[0])) * (after > TRACE[0] ? 1 : 0), gold: shown * away, car: go > 0 ? s : -99, s, go, there, goal: q.goal, star: shown * (sec < -POP ? 0 : soft(unit((sec + POP) / 0.6))) * (1 - span(0, 0.25, there)), burst: there > 0 ? unit(there / 0.9) : sec > -POP && sec < -POP + 0.9 ? unit((sec + POP) / 0.9) : after > 0 && after < 0.7 ? unit(after / 0.7) : 0, tip: sec > 0 && after < 0.2 ? dark.tip(q, sec, LONG) : null, seen: shown * span(0, 0.35, sec) * (1 - span(0, 0.2, after)) };
+    const { q, part: shown } = job, after = sec - LONG, go = after - AFTER, u = unit(go / q.ride), s = q.lead + (q.way.length - q.lead) * steady(u, 0.12, 0.16), there = go - q.ride, away = 1 - span(0.1, 0.9, there);
+    return { q, sec, long: LONG, part: shown * away, cool: span(0.1, 1.3, after), traced: unit((after - TRACE[0]) / (TRACE[1] - TRACE[0])) * (after > TRACE[0] ? 1 : 0), gold: shown * away, car: go > 0 ? s - q.lead - (q.lead ? SHORT : 0) : -99, s, go, there, goal: q.goal, star: shown * (sec < -POP ? 0 : soft(unit((sec + POP) / 0.6))) * (1 - span(0, 0.25, there)), burst: there > 0 ? unit(there / 0.9) : sec > -POP && sec < -POP + 0.9 ? unit((sec + POP) / 0.9) : after > 0 && after < 0.7 ? unit(after / 0.7) : 0, tip: sec > 0 && after < 0.2 ? dark.tip(q, sec, LONG) : null, seen: shown * span(0, 0.35, sec) * (1 - span(0, 0.2, after)) };
   }
   /** Seconds since the search on show began. */
   const since = t => t - SEEK[0] + extra - job.zero;
   function errands(dt, t) {
-    extra = t >= END - 1e-3 ? extra + dt : t < LEAVE ? 0 : extra * Math.exp(-dt * 7);
-    if (t < END - 1e-3 && job.no) { job.part -= dt / 0.18; if (job.part <= 0) { job = { ...job, q: job.first, no: 0, zero: 0, part: 0 }; spare = null; dark.load(job.q); } } else job.part = Math.min(1, job.part + dt / 0.25);
+    extra = t >= END - 1e-3 ? extra + dt : job.no ? extra : extra > 0.02 ? extra * Math.exp(-dt * 14) : 0;      // when the film runs back the ride does too, only faster
+    if (t < END - 1e-3 && job.no) { job.part -= dt / 0.18; if (job.part <= 0) { job = { ...job, q: job.first, no: 0, zero: 0, part: 0 }; extra = 0; spare = null; dark.load(job.q); } } else job.part = Math.min(1, job.part + dt / 0.25);
     if (t < END - 1e-3) { if (!job.no) job.zero = 0; return; }
-    const { q } = job, there = since(t) - LONG - AFTER - q.ride; if (!spare && there > -2) { const c = high(), swing = Math.sin((job.no + 1) * 2.4), p = job.no % 2 ? [c.to[0] + 0.03 * swing, c.to[1] + (0.09 * swing + 0.04) * room.share] : [c.from[0] + 0.05 + 0.05 * swing, c.from[1] - (0.05 - 0.07 * swing) * room.share]; spare = errand(q.end, under(p)); }
+    const { q } = job, there = since(t) - LONG - AFTER - q.ride; if (!spare && there > -2) { const swing = Math.sin((job.no + 1) * 2.4), [x, y] = (room.share < 1 ? [[0.80, 0.78], [0.78, 0.27], [0.17, 0.80]] : [[0.60, 0.74], [0.80, 0.27], [0.15, 0.78]])[job.no % 3]; spare = clear(q.end, [0, 0.1, 0.2].map(d => [x + 0.03 * swing, y - 0.03 * swing - (y > 0.5 ? d : 0)])); }      // always round, never straight back
     if (there > 1.05) { job = { ...job, q: spare, was: q.way.pose(q.way.length, 26), no: job.no + 1, zero: t - SEEK[0] + extra + POP + 0.35 }; dark.load(spare); spare = null; }
   }
 
   /* ---- one picture ---- */
-  /** Where our car is on the film from the green light on: x, z, which way it looks, and how far along its road. */
+  /** Where our car is on the film from the green light on: x, z, which way it looks, and how far along its road. It leaves the junction as cars do. From then on it stays ahead of it on the picture, a little more with every moment, however small everything becomes, until it stands before the crossing where the search begins. */
   function own(t) {
-    const [t0, t1] = PARK, end = ride.edge - HALF - START[0]; let s = ride.at(Math.min(t, t0)); if (t > t0) { const u = unit((t - t0) / (t1 - t0)), v = ((ride.at(t0) - ride.at(t0 - 0.05)) / 0.05) * (t1 - t0); s = s + (end - s) * u * u * (3 - 2 * u) + v * u * (1 - u) ** 2; }
-    const [x, z, c, n] = ride.way.pose(s, 1.35), k = soft(part([t1 - 0.15, t1 + 0.95], t)); if (k <= 0) return { x, z, c, n, s }; const [, , p, q] = job.first.way.pose(30, 28), from = Math.atan2(n, c), to = Math.atan2(q, p), by = ((to - from + 3 * Math.PI) % (2 * Math.PI)) - Math.PI, r = from + by * k; return { x: mix(x, START[0], k), z: mix(z, START[1], k), c: Math.cos(r), n: Math.sin(r), s };
+    const { edge, out } = ride, stop = ride.reach[gate] - SHORT; let s = ride.at(t);
+    if (t > out) { const far = HALF + stop - edge, wide = u => Math.exp((steady(part(CLIMB, u)) - 1) * zoom); s = edge - HALF + far * wide(t) * mix(HALF / far / wide(out), 1, smooth((t - out) / (CLIMB[1] - out))); }
+    const [x, z, c, n] = ride.way.pose(s, mix(1.35, 26, unit((s - edge) / 90))); return { x, z, c, n, s, stop };
   }
+  /** Where our car is on the way that was found: at first it looks back only as far as it has come. */
+  const riding = ({ q, s }) => q.way.pose(s, q.lead ? Math.min(26, 1.35 + 0.9 * Math.max(0, s - q.lead)) : 26);
   /** Between two trips it stands where the last one ended, and turns to where the next one begins. */
   function waiting(q) { const [x, z, c, n] = q.q.way.pose(0, 26), a = Math.atan2(job.was[3], job.was[2]), by = ((Math.atan2(n, c) - a + 3 * Math.PI) % (2 * Math.PI)) - Math.PI, r = a + by * soft(unit(1 + q.go / 0.7)); return [x, z, Math.cos(r), Math.sin(r)]; }
-  function paint(t, look, hour, dusk) {
-    if (moodAt !== hour) { M = mood(hour); moodAt = hour; } const tall = room.share < 1, me = ride ? own(t) : null, drop = dusk > 0 ? smooth((dusk - 0.2) / 2.4) : 0, city = t >= SWAP, cam = shoot(t, look, me ? [me.x, me.z] : [0, 0], drop), night = tone.dark, { ratio } = R.size, dim = span(LIGHTS[0], LIGHTS[1], t), q = t > LIGHTS[0] ? hunt(since(t)) : null;
+  function paint(t, look, hour, dusk, guest) {
+    if (moodAt !== hour) { M = mood(hour); moodAt = hour; } const tall = room.share < 1, me = ride ? own(t) : null, drop = dusk > 0 ? smooth((dusk - 0.2) / 2.4) : 0, city = t >= SWAP, cam = seen = shoot(t, look, drop, guest), night = tone.dark, { ratio } = R.size, dim = span(LIGHTS[0], LIGHTS[1], t), q = t > LIGHTS[0] ? hunt(since(t)) : null;
     const k = part(PLANE, t), back = part(AGAIN, t), way = back > 0 ? -1 : 1, by = back > 0 ? back : k, n = [way * Math.cos(SLANT), 0, -way * Math.sin(SLANT)], d = way * mix(-OFF, OFF, by), hot = unit(by * 14) * unit((1 - by) * 14), scan = k <= 0 || back >= 1 ? DONE : k >= 1 && !back ? BARE : [...n, d], shine = k < 1 ? M : { ...(back > 0 ? MOONLIT : M), dir: MOONLIT.dir }, afar = back > 0 ? span(AGAIN[1] - 0.15, AGAIN[1] + 0.8, t) : 0, deep = 0.46 * afar + 0.54 * span(MELT[0] - 0.2, MELT[1], t), drawn = (x, z) => x * scan[0] + z * scan[2] - scan[3] < 0;      // is this spot wireframe?
     const x = ((t - WIPE[0]) / (WIPE[1] - WIPE[0])) * (1.03 + BAND), drawing = !!painting && !still && x < 1 + BAND, hers = [cars.ego, ...girl, pane]; let toy = null, car = null;
     if (ride) {                                              // from the green light on our car is drawn by itself: lines at first, then in colour, and high above the city as a toy on a map
-      const grown = span(17.3, 19.7, t), on = q && q.go > 0 ? q.q.way.pose(q.s, 26) : q && job.no ? waiting(q) : [me.x, me.z, me.c, me.n], [X, Z, c, w] = on, p = project(X, 0, Z), deep = view[3] * X + view[11] * Z + view[15], per = Math.exp(mix(Math.log((cam.metre * cam.dist) / deep), Math.log((tall ? 14 : 20) * high().big), grown)), el = mix(cam.el, 44 * RAD, grown), eye = [-Math.cos(cam.az) * Math.cos(el) * 40, 0.7 + Math.sin(el) * 40, Math.sin(cam.az) * Math.cos(el) * 40];
-      const u = part([GO + 0.05, GO + 0.9], t), big = mix(2.1, 1, grown), runs = city ? t < PARK[1] || (q.go > 0 && q.there < 0) : t > GO + 0.1, hop = runs ? Math.abs(Math.sin(clock * 7)) * 0.05 * grown : 0, seat = SEAT.map(a => a * (1 - big)), place = [0, hop, 0, 1, c, w, runs ? 0 : 1, 0, 1, 1, 1, 1], sit = p.y - (0.7 * Math.cos(el) * per), move = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (p.x / W) * 2 - 1, 1 - (sit / H) * 2, 0, 1]);
+      const grown = span(17.3, 19.7, t), on = q && q.go > 0 ? riding(q) : q && job.no ? waiting(q) : [me.x, me.z, me.c, me.n], [X, Z, c, w] = on, p = project(X, 0, Z), deep = view[3] * X + view[11] * Z + view[15], per = Math.exp(mix(Math.log((cam.metre * cam.dist) / deep), Math.log((tall ? 14 : 20) * high().big), grown)), el = mix(cam.el, 44 * RAD, grown), eye = [-Math.cos(cam.az) * Math.cos(el) * 40, 0.7 + Math.sin(el) * 40, Math.sin(cam.az) * Math.cos(el) * 40];
+      const u = part([GO + 0.05, GO + 0.9], t), big = mix(2.1, 1, grown), runs = t < CLIMB[1] - 0.15 ? t > GO + 0.1 : q.go > 0 && q.there < 0, hop = runs ? Math.abs(Math.sin(clock * 7)) * 0.05 * grown : 0, seat = SEAT.map(a => a * (1 - big)), place = [0, hop, 0, 1, c, w, runs ? 0 : 1, 0, 1, 1, 1, 1], sit = p.y - (0.7 * Math.cos(el) * per), move = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (p.x / W) * 2 - 1, 1 - (sit / H) * 2, 0, 1]);
       for (const m of [cars.ego, pane]) m.fill(new Float32Array(place)); for (const m of girl) m.fill(new Float32Array([seat[0] * c + seat[2] * w, hop + seat[1], seat[2] * c - seat[0] * w, big, c, w, 0, 0, 1, 1, 1, 0]));
       const f = [right[0] * c - right[2] * w, up[0] * c - up[2] * w]; car = { x: p.x, y: p.y, turn: Math.atan2(f[1], f[0]), glow: dim }; toy = { view: mul(move, mul(ortho(W / 2 / per, H / 2 / per, 1, 90), aim(eye, [0, 0.7, 0]))), eye, list: hers, mood: between(M, LAMPLIT, dim), scan: u >= 1 ? DONE : [c, 0, -w, mix(3.4, -3.4, u)], hot: Math.sin(Math.PI * u), wires: u >= 1 ? 0 : tall ? 0.72 : 0.85, outline: mix(0.55, 1.1, grown) };
     }
     const clouds = t > CLIMB[0] + 0.6 && !still || city, words = part(ASIDE, t) * (1 - span(16.7, 18.4, t)), wire = tall ? 0.72 : 0.85, thin = (tall ? 0.8 : 1) * mix(1, 0.72, span(17, 19, t));
     // the city around the junction: on paper as far as night has not come yet, and then, once the model has made way, the whole picture
-    const scene = t > CLIMB[0] - 0.3 ? { view, W: W * ratio, H: H * ratio, dpr: ratio, pxm: cam.metre * ratio, drop, time: clock, words: tall ? [0, 0, 0, 0] : [0, 1, ...room.words], big: high().big, hunt: q, car: car && { x: car.x * ratio, y: car.y * ratio, turn: car.turn, glow: car.glow }, place: (a, b, c) => { const v = project(a, b, c); return { x: v.x * ratio, y: v.y * ratio }; }, hush: span(20.6, 21.8, t), air: dim } : null;
+    const scene = t > CLIMB[0] - 0.3 ? { view, W: W * ratio, H: H * ratio, dpr: ratio, pxm: cam.metre * ratio, drop, time: clock, words: tall ? [0, 0, 0, 0] : [0, 1, ...room.words], big: high().big, hunt: q, lead: me && q && { car: me.s - me.stop + dark.lead, gold: dim * (job.no ? 0 : 1 - span(0, 0.6, q.there)) }, car: car && { x: car.x * ratio, y: car.y * ratio, turn: car.turn, glow: car.glow }, place: (a, b, c) => { const v = project(a, b, c); return { x: v.x * ratio, y: v.y * ratio }; }, hush: span(20.6, 21.8, t), air: dim } : null;
 
     if (city) {
       R.draw({ mood: M, fixed: [], moving: [], wind: gust, time: clock, signals: T.signals, lamps, frame: [0, 0, 1, 1], gold: tone.gold, paper: tone.ground, ink: tone.ink, inks: [...tone.pair[0], ...tone.pair[1]], turned: 1, line: [0.03, 0.03, 0.13], eye: cam.eye, toy, cell: 3, edge: drop > 0 ? [0, -1, -(1.32 - drop), 0.22] : null,
@@ -168,7 +192,7 @@ export async function createDrive(canvas, { still = false } = {}) {
 
     P.end = 0; S.n = 0; const sig = T.signals, cols = BY_DAY.map((c, i) => blend(c, BY_NIGHT[i], night)), gold = blend(tone.gold, [1, 0.8, 0.28], 0.35), ink = tone.ink, inks = [...tone.pair[0], ...tone.pair[1]], turned = unit((0.32 - light(tone.ground)) / 0.19), fade = span(THINK - 0.2, THINK + 0.2, t) * (1 - span(GO + 0.1, GO + 1.3, t)), gone = span(MELT[0], MELT[1], t), out = kind => (ride && kind === 'ego' ? [] : T.out[kind]);
     for (const kind of KINDS) { const l = out(kind), big = kind === 'bus'; for (let i = 0; i < l.length; i += 12) flat(0, l[i], 0.03, l[i + 2], (big ? 6.2 : kind === 'ego' ? 2.5 : kind === 'mini' ? 2.3 : 2.95) * l[i + 3], (big ? 1.75 : 1.4) * l[i + 3], l[i + 4], l[i + 5], [0.06, 0.06, 0.16], (drawn(l[i], l[i + 2]) ? 0.22 * (1 - night) + 0.1 : 0.55) * (1 - gone)); }
-    if (me) { const at = me.s, to = ride.edge - HALF - START[0]; flat(0, me.x, 0.03, me.z, 2.5, 1.4, me.c, me.n, [0.06, 0.06, 0.16], (0.22 * (1 - night) + 0.1) * (1 - gone)); if (at < to - 4) ribbon(2, ride.way, Math.max(42.2, at + 2.4), mix(ride.edge, to, span(GO + 0.3, CLIMB[0] + 1.1, t)), Math.max(0.92, 1.5 / cam.metre), gold, 0.92, 0.05); }      // its way: out of the junction and on to the crossing where the search will begin
+    if (me) { const at = me.s, to = me.stop; flat(0, me.x, 0.03, me.z, 2.5, 1.4, me.c, me.n, [0.06, 0.06, 0.16], (0.22 * (1 - night) + 0.1) * (1 - gone)); if (at < to - 4) ribbon(2, ride.way, Math.max(42.2, at + 2.4), mix(ride.edge, to, span(GO + 0.3, CLIMB[0] + 1.1, t)), Math.max(0.92, 1.5 / cam.metre), gold, 0.92 * (1 - dim), 0.05); }      // its way: out of the junction and on to the crossing where the search will begin; by night it is one of the city's lights
     if (mind) { const grow = span(3.8, 5.0, mind.age); if (mind.road && grow > 0 && !mind.gone) ribbon(2, mind.road, 42.2, mix(43, mind.road.length - 24, grow), 0.92, gold, 0.92 * fade, 0.05); }
     P.low = P.end; if (mind && fade > 0) paintMind(cols, gold, ink, fade);
     { const c = T.mate; if (c && mind && fade > 0 && T.want) { let q = null; for (let s = c.s + 2.6; s < c.path.length - 24; s += 1.5) { const v = c.path.at(s); if (q && Math.abs(v[0]) < HALF) stroke(q[0], 0.09, q[1], v[0], 0.09, v[1], 2.1, cols[0], 0.7 * fade * (1 - unit((mind.gone - 0.2) / 1.4))); q = v; } } }
@@ -183,14 +207,14 @@ export async function createDrive(canvas, { still = false } = {}) {
     // the street is empty in the painting; everybody else turns up once the camera is high enough
     const crowd = t < LIFT[0] ? 0 : span(LIFT[0] + 1.6, LIFT[0] + 2.5, t); for (const kind in cars) { if (ride && kind === 'ego') continue; const l = T.out[kind]; if (kind === 'man') { if (crowd < 1) l.forEach((_, i) => { if (i % 12 === 3) l[i] = crowd; }); } cars[kind].fill(new Float32Array(l)); }
     if (!ride) { // she sits on our car, wherever it is, and is drawn a little larger from far away
-      const l = T.out.ego, s = mix(1, 2.1, span(LIFT[0], LIFT[1], t)), o = []; for (let i = 0; i < l.length; i += 12) { const c = l[i + 4], z = l[i + 5], k = l[i + 3], q = SEAT.map(p => p * (1 - s) * k); o.push(l[i] + q[0] * c + q[2] * z, l[i + 1] + q[1], l[i + 2] - q[0] * z + q[2] * c, s * k, c, z, 0, 0, 1, 1, 1, 0); } for (const m of girl) m.fill(new Float32Array(o)); pane.fill(new Float32Array(l)); }
+      const l = T.out.ego, s = mix(1, 2.1, span(LIFT[0], LIFT[1], t) * (1 - 0.9 * smooth(cam.close * 1.3))), o = []; for (let i = 0; i < l.length; i += 12) { const c = l[i + 4], z = l[i + 5], k = l[i + 3], q = SEAT.map(p => p * (1 - s) * k); o.push(l[i] + q[0] * c + q[2] * z, l[i + 1] + q[1], l[i + 2] - q[0] * z + q[2] * c, s * k, c, z, 0, 0, 1, 1, 1, 0); } for (const m of girl) m.fill(new Float32Array(o)); pane.fill(new Float32Array(l)); }
     cars.ego.tones = { 1: [...tone.gold, 1], 3: [...tone.gold, 1] }; cars.suv.tones = { 2: [...cols[0], 1] };
 
     /* ---- the painting ---- */
     const s0 = M.s0, m1 = Math.max(...M.sun), art = drawing ? { swipe: Array.from({ length: STROKES }, (_, i) => stroked(t, i)), all: t >= CUES.painted, fit: cam.fit, warm: blend([1, 1, 1], M.sun.map((q, i) => mix(s0[i] / Math.max(...s0), q / m1, 0.5)), 0.75 * unit(Math.abs(hour - CUES.hour) / 2.5)), light: mix(1, 0.46, night * unit(Math.abs(hour - CUES.hour) / 1.6)) } : null;
     const veil = words <= 0 ? null : tall ? [0, 1, mix(-0.09, 1 - room.share - 0.02, soft(words)), 0.07] : [1, 0, mix(-0.36, room.right - 0.075, soft(words)), 0.21], list = [...Object.values(cars), ...girl, pane].filter(m => m.n && !(ride && hers.includes(m))), lit = t <= LIGHTS[0] ? 0 : 24 * (5600 / 24) ** part(LIGHTS, t), all = scene && { ...scene, lit, hub: gone, reach: 46 * (900 / 46) ** steady(part([CLIMB[0] - 0.3, 19.4], t)), alpha: wire * 0.9, thin, paper: tone.ground, ink, inks, turned };
     const heaven = skyHour(hour); R.draw({ contour: back > 0 ? 0.30 * (1 - span(AGAIN[1], AGAIN[1] + 0.9, t)) : 0.42, nib: 1, pen: [0.20, 0.13, 0.30], painted: k < 1 || back > 0, amid: back > 0, deep, low: back > 0 ? -0.05 : -99, soon: k >= 1, cut: k > 0, greens, right, up, hour, disc: sunAt(tall), stage: [1, 1, tall ? 0 : soft(words), span(8.6, 9.2, t)], pale: [...tone.ground, 1], tint: skyTint(hour, night).map(v => mix(v, 1, Math.min(1, heaven[0] + heaven[1]))), heaven, view, eye: cam.eye, mood: shine, scan, hot, time: clock, signals: sig, lamps, frame: [0, 0, 1, 1], fixed: [ground], moving: list, strokes: S, wind: gust, outline: Math.min(2.1, Math.max(0.55, cam.metre * 0.014)), line: blend([0.09, 0.075, 0.25], [0.03, 0.03, 0.13], night), toy, patches: P, gold: tone.gold, paper: tone.ground, ink, inks, turned, wires: k <= 0 || back >= 1 ? 0 : wire * (1 - gone) * mix(1, 0.5, span(19.1, 19.9, t)), thin, gone,
-      under: lit ? () => dark.ground(all) : null, around: all ? () => dark.town(all) : null, above: lit ? () => dark.glow(all) : null, ahead: lit || clouds ? () => { if (lit) dark.ahead(all); if (clouds) haze(t, cam, drop); } : null, mist: clouds ? () => { if (hazy) mist.lay(); } : null, dense: back > 0 ? 0.42 : mix(1, 0.62, span(LIFT[0] + 0.6, LIFT[1] - 0.2, t)), away: mix(-1.1, -0.35, span(LIFT[0] + 0.6, LIFT[1] - 1.2, t)), far: t > LIFT[0] + 1.6, rough: 1 - 0.15 * span(LIFT[0] + 1.5, LIFT[0] + 2.5, t) * (1 - span(LIFT[1] - 0.8, LIFT[1] + 0.1, t)), art, wipe: drawing && x > 0 ? { x, band: BAND } : null, behind: cam.behind, cell: 2, veil });
+      under: lit ? () => dark.ground(all) : null, around: all ? () => dark.town(all) : null, above: lit ? () => dark.glow(all) : null, ahead: lit || clouds ? () => { if (lit) dark.ahead(all); if (clouds) haze(t, cam, drop); } : null, mist: clouds ? () => { if (hazy) mist.lay(); } : null, dense: back > 0 ? 0.42 : mix(1, 0.62, span(LIFT[0] + 0.6, LIFT[1] - 0.2, t) * (1 - cam.close)), away: mix(-1.1, -0.35, span(LIFT[0] + 0.6, LIFT[1] - 1.2, t) * (1 - cam.close)), far: t > LIFT[0] + 1.6 && cam.close < 0.4, rough: 1 - 0.15 * span(LIFT[0] + 1.5, LIFT[0] + 2.5, t) * (1 - span(LIFT[1] - 0.8, LIFT[1] + 0.1, t)), art, wipe: drawing && x > 0 ? { x, band: BAND } : null, behind: cam.behind, cell: 2, veil });
     // what the sky behind all this has to do
     const lead = tall ? [mix(-0.12, 1 - room.share - 0.015, soft(words)), 0.075, 9, 0.1] : [-9, 0.1, 9, 0.1]; return { full: t >= CUES.painted && k < 1, sky: { ...cam.sky, edge: lead, side: [tall ? -9 : mix(-0.3, room.right + 0.01, soft(words)), 0.17, k >= 1 ? 0 : 1] } };
   }
@@ -216,14 +240,15 @@ export async function createDrive(canvas, { still = false } = {}) {
     if (ride) { errands(dt, t); const s = ride.at(t); if (s < ride.edge + 2) { if (!e) { T.seat(false); empty = false; } T.drive(ride.road, ride.lane, s, (s - ride.at(t - 0.02)) / 0.02 / HASTE); } else { T.leave(); empty = true; } }
     T.quiet = t > PLANE[0] && !(leaving && empty);                                               // everybody has left the middle before our light turns green, in a hurry if need be
     if (t < SWAP) for (let q = dt * (!leaving ? 1 : empty ? 1.75 : 14); q > 1e-4; q -= 1 / 40) { if (leaving && !empty && T.clear) { empty = true; T.quiet = false; break; } T.step(Math.min(q, 1 / 40)); }
-    if (mind) { mind.age += dt; learn(); if (mind.age > 5.1) mind.ready = true; if (mind.gone) mind.gone += dt * (leaving ? 1.6 : 1); else if (!leaving && mind.age > 11) mind.gone = 0.01; if (mind.gone > 1.7 || t < THINK - 0.6 || (!leaving && mind.want !== T.want)) mind = null; }
-    if (!leaving && t >= THINK && !mind && T.waiting) { const m = T.mate; patience += dt; if (!T.want || (m && m.v < 0.4 && m.s > 38) || patience > 2.2) { patience = 0; think(); } }
+    if (mind) { mind.age += dt * WITS; learn(); if (mind.age > 5.1) mind.ready = true; if (mind.gone) mind.gone += dt * (leaving ? 1.6 : 1); else if (!leaving && mind.age > 11) mind.gone = 0.01; if (mind.gone > 1.7 || t < THINK - 0.6 || (!leaving && mind.want !== T.want)) mind = null; }
+    if (!leaving && t >= THINK && !mind && T.waiting) { const m = T.mate; patience += dt; if (!T.want || (m && m.v < 0.4 && m.s > 38) || patience > 0.35) { patience = 0; think(); } }
   }
   /** Our car from its line on: along the path it has chosen and out into the street. `at(t)`: metres at that moment of the film. */
   function launch(road, lane) {
-    const p = []; for (const q of road.points) { if (q[0] < -41 && q[1] < 0) break; p.push(q); } const z = p.at(-1)[1]; for (let x = -46; x > -520; x -= 4) p.push([x, mix(z, -3, soft((-42 - x) / 34))]); const way = track(p); let edge = 60; while (way.at(edge)[0] > -HALF) edge += 0.5;
+    const p = []; for (const q of road.points) { if (q[0] < -41 && q[1] < 0) break; p.push(q); } const z = p.at(-1)[1]; const over = x => z * (1 - soft((-42 - x) / 230)); for (let x = -46; x > -112; x -= 4) p.push([x, over(x)]); const reach = [0]; { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); net.west.slice(1).map(crossing).forEach(([x, y]) => { const q = [x, y + over(x)], l = p.at(-1); s += Math.hypot(q[0] - l[0], q[1] - l[1]); p.push(q); reach.push(s); }); } const way = track(p); let edge = 60; while (way.at(edge)[0] > -HALF) edge += 0.5;
     const S = [start ||= T.ego?.s ?? 39.8]; for (let v = 0, s = S[0]; S.length < 280; S.push(s)) for (let i = 0; i < 4; i++) { const d = HASTE / 240, b = Math.max(way.bend(s + 1), way.bend(s + 5)), v0 = Math.min(s > edge ? 17 : 11, Math.sqrt(3.6 / Math.max(b, 0.012))); v = Math.max(0.2, v + 3 * (1 - (v / v0) ** 4) * d); s += v * d; }
-    return { road, lane, way, edge, at(t) { const u = Math.min(S.length - 1.001, Math.max(0, (t - GO - 0.1) * 60)), i = Math.floor(u); return mix(S[i], S[i + 1], u - i); } };
+    let out = GO + 0.1; for (let i = 0; i < S.length && S[i] < edge; i++) out = GO + 0.1 + (i + 1) / 60;
+    return { road, lane, way, edge, /** Metres along it to every crossing of the road out of the junction. */ reach, /** When it leaves the junction. */ out, at(t) { const u = Math.min(S.length - 1.001, Math.max(0, (t - GO - 0.1) * 60)), i = Math.floor(u); return mix(S[i], S[i + 1], u - i); } };
   }
 
   /* the film for nobody: what it takes is got ready before somebody watches */
@@ -247,18 +272,26 @@ export async function createDrive(canvas, { still = false } = {}) {
     /** The next piece of the film at once, if there has been no time for it before: for the moment in which the finished painting stands still. False when nothing is left to do. */
     rush() { if (still || tried >= FILM.length || !api.warm()) return false; primed = true; R.painter.prime(); tries.rush(show(FILM[tried++])); for (const _ of anew(tried === FILM.length)); return true; },
     /** `t`: place on the film; `live`: false while it is frozen; `dusk`: seconds since the stars have begun to take over; `blind`: let the time pass without drawing anything. */
-    frame({ dt, t, live = true, hour, look, dusk = 0, blind = false }) {
+    frame({ dt, t, live = true, hour, look, dusk = 0, guest = null, blind = false }) {
       const now = performance.now(); if (!still && baked && last && now - last < 120) { pace += ((now - last) / 1000 - pace) * 0.05; if (++frames > 50 && pace > 0.0215 && sharp > 0.55) { sharp *= 0.84; frames = 0; pace = 0.0167; api.resize(W, H, room); } } last = now;
       if (!api.warm()) return null; if (t > PAINTED || still) { R.painter.prime(); primed = true; } seenAt = t;
       if (live) gust += (0.1 + 0.05 * Math.sin(clock * 0.9) + Math.min(1.3, (T.ego?.v ?? 0) / 6) - gust) * Math.min(1, dt * 2.5);
       if (still) settle(t); else { if (live) { clock += dt; world(dt, t); } else if (t < LIFT[0] || (t >= GO && !ride)) world(0, t); }
-      return blind ? null : paint(t, look, hour, dusk);
+      return blind ? null : paint(t, look, hour, dusk, guest);
     },
     /** Where the brush is that paints the picture (also a little before and after), or the place of the line that turns it into the model. Pixels; `dir` 1 to the right. */
     brush(t) {
       const i = Math.min(STROKES - 1, Math.max(0, Math.floor(t / PACE))), k = stroked(t, i) * 1.16 - 0.04, odd = i % 2, x = odd ? 1 - k : k; return { x: x * W, y: ((i + 0.5) / STROKES + 0.010 * Math.sin(x * 7 + 2 * i) - (x - 0.5) * 0.055) * H, dir: odd ? -1 : 1, half: 0.118 * H, on: t >= 0 && t < STROKES * PACE + 0.02, line: ((t - WIPE[0]) / (WIPE[1] - WIPE[0])) * (1.03 + BAND) * W };
     },
     get painting() { return !!painting; },
+    /** What lies under a place on the picture, [x, y, z] on the island, or null. */
+    spot(x, y) { if (!seen) return null; const [X, Y, Z] = seen.behind, p = (x / W) * 2 - 1, q = 1 - (y / H) * 2; return strike(town.relief, seen.eye, Z.map((v, i) => v + X[i] * p + Y[i] * q)); },
+    /** Where a point of the island is on the picture, in pixels, and whether nothing stands in front of it; null behind the camera. */
+    mark(p) {
+      if (!seen) return null; const { eye, sx, sy, behind: [X, Y, Z] } = seen, v = p.map((q, i) => q - eye[i]), dot = q => v[0] * q[0] + v[1] * q[1] + v[2] * q[2], d = dot(Z) + dot(X) * sx + dot(Y) * sy; if (d < 1) return null;
+      const hit = strike(town.relief, eye, v), l = Math.hypot(...v); return { x: (dot(X) / (d * Math.hypot(...X) ** 2) + sx + 1) * W / 2, y: (1 - dot(Y) / (d * Math.hypot(...Y) ** 2) - sy) * H / 2, clear: !hit || Math.hypot(hit[0] - eye[0], hit[1] - eye[1], hit[2] - eye[2]) > l - 1.8 };
+    },
+    /** How much larger it is after a click, as a logarithm; how close one has to be to see `w` by `h` metres, 1 being after a click. */ get deep() { return nearer; }, close: (w, h) => reach(w, h) / nearer,
     /** Places on the picture where the city is brightest, the star first: they rise and become stars. */
     stops() {
       if (!job) return []; const o = [], { q } = job, add = i => { const p = project(net.xy[i * 2], 0, net.xy[i * 2 + 1], home.view); if (p.x > W * 0.04 && p.x < W * 0.96 && p.y > H * 0.04 && p.y < H * room.share * 0.92 && !o.some(v => Math.hypot(v.x - p.x, v.y - p.y) < Math.min(W, H) * 0.11)) o.push(p); };

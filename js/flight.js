@@ -9,8 +9,8 @@ const turn = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + 
 const NIB = [SEAT.tip[0] - SEAT.hold[0], SEAT.tip[1] - SEAT.hold[1]];                     // from where she sits to the end of the bristles
 /** Sizes that make her the same height in every drawing. */
 const SIZE = { rider: 1, oops: 1, dive: 0.92, wave: 1.1 };
-/** Seconds she takes from outside the picture past the whole name, in one line. */
-const PASS = 3.1;
+/** Seconds she takes from outside the picture past the whole name, in one quick stroke. */
+const PASS = 1.05;
 /** Seconds of the scene that follows the first page. */
 export const LEAP = { gone: 0.36, hop: 1.16, dive: 1.34, land: 2.16, sink: [2.28, 3.75], back: 2.75, said: 3.5, end: 5 };
 
@@ -21,7 +21,7 @@ const above = (x, y, s, a, flip) => { const [dx, dy] = turn(NIB[0] * flip, NIB[1
 
 export function createFlight(cast, { dust, still = false }) {
   let W = 1, H = 1, floor = 1e9, said = 0, side = 20, tall = false, unitS = 0.4, clock = 0, lang = 'zh', words = [], line = null, rest = null, small = 0.25;
-  let intro = -1, ink = -1e4, me = { x: -400, y: 200, vx: 0, vy: 0, s: 0.25, a: -0.3, flip: 1 }, broom = { x: -900, y: 0, s: 0.2, a: 0, flip: 1, bend: 0 }, from = null, was = '', spark = 0, last = 0, wet = [0.2, 0.2, 0.5, 0], lately = { x: 0, y: 0 };
+  let intro = -1, ink = -1e4, me = { x: -400, y: 200, vx: 0, vy: 0, s: 0.25, a: -0.3, flip: 1 }, broom = { x: -900, y: 0, s: 0.2, a: 0, flip: 1, bend: 0 }, from = null, was = '', spark = 0, last = 0, wet = [0.2, 0.2, 0.5, 0], lately = { x: 0, y: 0 }, rested = 0;      // rested: seconds since the name has been written
   const trail = Array.from({ length: 6 }, () => ({ x: 0, y: 0, w: 0 })), wakes = new Float32Array(24); let dropped = 0;
 
   /* ---- where the name stands, and where she rests ---- */
@@ -36,8 +36,8 @@ export function createFlight(cast, { dust, still = false }) {
     }
     // she reaches 690 units up, 430 down, 700 to the left and sways by 38: the words, which end at `said`, stay free
     if (rest.x - 700 * unitS < said + 12) rest.y = Math.min(rest.y, floor - 10 - 470 * unitS);
-    // the way of the bristles: up over the first character, down through the second, up over the last
-    const { x, y, s } = words[0], c = (Math.PI * 3) / (1500 * s); small = s * (tall ? 0.42 : 0.46); line = { way: [y + 490 * s, 135 * s, c, -c * x], from: Math.min(-W * 0.2, x - 900 * s), to: x + 1580 * s, s };
+    // the way of the bristles: one stroke that rises a little, slowly at first and at the end
+    const { x, y, s } = words[0], c = (Math.PI * 0.92) / (1500 * s); small = s * (tall ? 0.42 : 0.46); line = { way: [y + 490 * s, 84 * s, c, -c * x - Math.PI * 0.36], from: Math.min(-W * 0.2, x - 900 * s), to: x + 1580 * s, s };
   }
 
   /* ---- drawing ---- */
@@ -46,7 +46,7 @@ export function createFlight(cast, { dust, still = false }) {
   const sweepOff = b => cast.put('broom', { x: b.x, y: b.y, s: b.s, a: b.a, flip: b.flip, bend: b.bend ?? 0, wet, light: light(), time: clock, air: b.air ?? 1 });
   function name(sweep) {
     const main = tone.ink, gold = tone.dark > 0.5 ? [1, 0.84, 0.42] : [mix(tone.gold[0], 0.62, 0.35), mix(tone.gold[1], 0.40, 0.35), mix(tone.gold[2], 0.02, 0.35)], glow = tone.dark > 0.5 ? [0.55, 0.52, 1, 0.42 * tone.dark] : [1, 0.97, 0.90, 0.30];
-    for (const w of words) { const chief = (w.name === 'han') === (lang === 'zh'); cast.write(w.name, { ...w, tip: ink, way: line.way, swash: w === words[0] && ink < line.to + 2200 * line.s ? 120 * line.s : 0, color: chief ? main : gold, hot: [1, 0.80, 0.30], halo: glow, sweep, wakes, time: clock }); }
+    for (const w of words) { const chief = (w.name === 'han') === (lang === 'zh'); cast.write(w.name, { ...w, tip: ink, way: line.way, swash: w === words[0] && ink < line.to + 2200 * line.s ? 150 * line.s : 0, color: chief ? main : gold, hot: [1, 0.80, 0.30], halo: glow, sweep, wakes, time: clock }); }
   }
 
   /* ---- free flight: towards a place, leaning into the way ---- */
@@ -63,27 +63,27 @@ export function createFlight(cast, { dust, still = false }) {
 
   /* ---- the first page ---- */
   function writing(dt) {
-    intro += dt; const u = unit(intro / PASS), [a, b, c, d] = line.way, x = ink = mix(line.from, line.to, u), y = a - b * Math.sin(c * x + d), v = (line.to - line.from) / PASS, slope = -b * c * Math.cos(c * x + d), on = x > words[0].x;
+    intro += dt; const p = unit(intro / PASS), u = p * (1.35 - 0.35 * p), [a, b, c, d] = line.way, x = ink = mix(line.from, line.to, u), y = a - b * Math.sin(c * x + d), v = ((line.to - line.from) * (1.35 - 0.7 * p)) / PASS, slope = -b * c * Math.cos(c * x + d), on = x > words[0].x;
     me.a += (Math.atan(slope) * 0.55 - 0.16 - me.a) * follow(dt, 11); me.bend = mix(me.bend ?? 0, Math.max(-0.7, Math.min(0.7, -slope * 0.45)), follow(dt, 10)); me.s = small; me.flip = me.side = 1; Object.assign(me, above(x, y, me.s, me.a, 1), { vx: v, vy: slope * v });
-    wet = [...tone.ink, mix(wet[3], on ? 0.95 : 0.3, follow(dt, 6))]; sparkle(x, y, dt, on ? 0.012 : 0.04, 150); if (u >= 1) intro = -2;
+    wet = [...tone.ink, mix(wet[3], on ? 0.95 : 0.3, follow(dt, 6))]; sparkle(x, y, dt, on ? 0.012 : 0.04, 150); if (p >= 1) { intro = -2; rested = 0; }
   }
-  const calm = () => ({ x: rest.x + Math.sin(clock * 0.62) * 9 * (unitS / 0.4), y: rest.y + Math.sin(clock * 1.07) * 15 * (unitS / 0.4), s: rest.s, a: rest.a + Math.sin(clock * 0.83) * 0.03, flip: rest.flip, grow: 1.5 });
+  const calm = () => ({ x: rest.x + Math.sin(clock * 0.62) * 9 * (unitS / 0.4), y: rest.y + Math.sin(clock * 1.07) * 15 * (unitS / 0.4), s: rest.s, a: rest.a + Math.sin(clock * 0.83) * 0.03, flip: rest.flip, grow: mix(3.4, 1.5, soft(rested - 0.6)) });
 
   const api = {
-    get writing() { return intro >= 0; }, /** The name is written and she sits at her place. */ get seated() { return intro === -2 && Math.hypot(me.x - rest.x, me.y - rest.y) < W * 0.03 && Math.hypot(me.vx, me.vy) < 60; }, /** Not begun yet. */ get waits() { return intro === -1; }, get wakes() { return trail; }, get me() { return me; }, get broom() { return broom; }, get rest() { return rest; }, get words() { return words; }, get tall() { return tall; },
+    get writing() { return intro >= 0; }, /** Seconds since the name has been written. */ get rested() { return intro === -2 ? rested : 0; }, /** The name is written and she sits at her place. */ get seated() { return intro === -2 && Math.hypot(me.x - rest.x, me.y - rest.y) < W * 0.03 && Math.hypot(me.vx, me.vy) < 60; }, /** Not begun yet. */ get waits() { return intro === -1; }, get wakes() { return trail; }, get me() { return me; }, get broom() { return broom; }, get rest() { return rest; }, get words() { return words; }, get tall() { return tall; },
     /** Bottom of the lettering, in pixels. */
     get bottom() { const w = words.at(-1); return w.y + 430 * w.s; },
     set lang(l) { lang = l; },
     /** `low`: where the words under the name begin, `edge`: their distance from the left. */
     resize(w, h, low = floor, edge = side, right = said) { if (w === W && h === H && Math.abs(low - floor) < 2 && Math.abs(right - said) < 2 && edge === side) return; W = w; H = h; floor = low; side = edge; said = right; cast.resize(w, h); lay(); if (intro < 0) Object.assign(me, rest, { vx: 0, vy: 0 }); },
     /** Write the name, or have it stand there already. */
-    begin(skip) { if (skip || still) { intro = -2; ink = 1e5; Object.assign(me, rest, { vx: 0, vy: 0, side: rest.flip }); } else { intro = 0; ink = -1e4; me.a = -0.3; } },
+    begin(skip) { if (skip || still) { intro = -2; ink = 1e5; rested = 9; Object.assign(me, rest, { vx: 0, vy: 0, side: rest.flip }); } else { intro = 0; ink = -1e4; me.a = -0.3; } },
     finish() { if (intro >= 0) { intro = -2; } },
 
     /** The first page. `steer`: where the reader wants her, `air`: seconds that pass for wind and wings. */
     hero(dt, air, steer) {
       if (steer) { const s = rest.s * 0.86; steer = { ...steer, s, grow: 2, y: Math.min(steer.y, floor - 8 - 450 * s + Math.max(0, steer.x - 700 * s - said - 14) * 1.5) }; }      // lower only where there are no words
-      if (intro === -1) return; clock += air; was = 'hero'; from = null; last = 0; cast.clear(); if (intro === -2) ink = Math.min(1e5, ink + dt * W * 0.6); if (intro >= 0) writing(dt); else { fly(me, steer ?? calm(), dt, steer ? 5 : 2.1, !steer); wet[3] *= Math.exp(-dt * 0.8); me.bend = 0; if (steer || Math.hypot(me.vx, me.vy) > 160) { const b = under(me); sparkle(b.x, b.y, dt, 0.045); } }
+      if (intro === -1) return; clock += air; was = 'hero'; from = null; last = 0; cast.clear(); if (intro === -2) { ink = Math.min(1e5, ink + dt * W * 1.3); rested += dt; } if (intro >= 0) writing(dt); else { fly(me, steer ?? calm(), dt, steer ? 5 : mix(3.8, 2.1, soft((rested - 0.6) / 1.4)), !steer); wet[3] *= Math.exp(-dt * 0.8); me.bend = 0; if (steer || Math.hypot(me.vx, me.vy) > 160) { const b = under(me); sparkle(b.x, b.y, dt, 0.045); } }
       tail(me, dt, intro < 0, 150 * (me.s / 0.4)); name(); broom = { ...under(me), bend: me.bend ?? 0 }; sweepOff(broom); figure('rider', me);
     },
 

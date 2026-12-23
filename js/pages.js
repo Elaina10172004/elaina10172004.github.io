@@ -6,7 +6,7 @@
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), EPS = 1e-4;
 /** A spring that never swings past its goal, solved exactly, so that it feels the same at 60 and at 120 pictures a second. */
-const spring = (x, v, goal, w, dt) => { const d = x - goal, j = v + w * d, e = Math.exp(-w * dt); return [goal + (d + j * dt) * e, (v - w * j * dt) * e]; };
+export const spring = (x, v, goal, w, dt) => { const d = x - goal, j = v + w * d, e = Math.exp(-w * dt); return [goal + (d + j * dt) * e, (v - w * j * dt) * e]; };
 
 /**
  * Tells a new push of the wheel from the long tail of the last one. A trackpad goes on sending for more than a second after the
@@ -70,7 +70,7 @@ export function createPages({ stage, films, marks = [], below, still = false, re
     const dir = Math.sign(d), fresh = feel(d, e.timeStamp); if (y > 1 && !slide && !fits && !(dir < 0 && y <= tops[0] + 2)) return;      // what does not fit into the window scrolls as usual
     e.preventDefault(); if (fresh) turn(dir, Math.min(1.2, Math.abs(d) / 160)); else if (dir > 0 && (on || goal !== null)) push = Math.min(2.4, push + Math.abs(d) / 620);
   }, { passive: false });
-  stage.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.isPrimary && !busy(e)) finger = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.clientY, used: false }; });
+  stage.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !e.isPrimary) finger = null; else if (e.pointerType === 'touch' && !busy(e)) finger = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.clientY, used: false }; });
   addEventListener('pointermove', e => { if (finger?.id !== e.pointerId) return; const dy = finger.y - e.clientY, step = finger.at - e.clientY; finger.at = e.clientY; if (finger.used) { if (step > 0 && on) push = Math.min(2.4, push + step / 260); return; } if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(finger.x - e.clientX) * 1.2) { finger.used = true; turn(Math.sign(dy), 0.5); } }, { passive: true });
   addEventListener('pointerup', lift); addEventListener('pointercancel', lift); addEventListener('touchstart', e => { touching = true; if (!stage.contains(e.target)) slide = null; }, { passive: true }); for (const n of ['touchend', 'touchcancel']) addEventListener(n, () => { touching = false; }, { passive: true });      // a finger on the list takes over
   addEventListener('keydown', e => {
@@ -93,7 +93,7 @@ export function createPages({ stage, films, marks = [], below, still = false, re
     get paused() { return paused; }, set paused(p) { paused = p; },
     /** A hand is on the bar. When it lets go the picture may still be on its way: it goes on to where the hand was, and plays from there. */
     set held(h) { drag = h; if (h || y > 1) return; const to = goal ?? q; on = to % 1 > EPS && to % 1 < 1 - EPS; u = 0; if (goal === null) { v = 0; if (!on) q = Math.round(q); } else if (!on) goal = Math.round(goal); },
-    turn, jump, measure,
+    turn, jump, measure, /** The finger that is down has something else to do. */ drop: lift,
     /** The page somebody has jumped to while its picture was still being built, or −1: the jump comes as soon as it is there. */
     get awaited() { return later; },
     /** To page `i`: the next one is turned to, any other is cut to, and plays from its beginning. */
@@ -116,7 +116,7 @@ export function createPages({ stage, films, marks = [], below, still = false, re
         return;
       }
       if (!on && wish && ready(Math.round(q) + 1)) { wish = false; on = true; }
-      if (!on) return; const i = Math.floor(q + EPS) + 1, l = films[i]; if (!ready(i)) { u = 0; return; } const want = paused ? 0 : Math.min(1 + push, Math.max(0.08, (i - q) * l * 2.4)); u += (want - u) * (1 - Math.exp(-dt * (want > u ? 7 : 10))); if (!want && u < 0.004) u = 0; q = Math.max(i - 1, q + (u * dt) / l); if (q >= i - EPS) { q = i; u = 0; on = false; }
+      if (!on) return; const i = Math.floor(q + EPS) + 1, l = films[i]; if (!ready(i)) { u = 0; return; } const want = paused ? 0 : Math.min(1 + push, Math.max(0.25, (i - q) * l * 5)); u += (want - u) * (1 - Math.exp(-dt * (want > u ? 7 : 10))); if (!want && u < 0.004) u = 0; q = Math.max(i - 1, q + (u * dt) / l); if (q >= i - EPS) { q = i; u = 0; on = false; }
     },
   };
   return api;

@@ -9,7 +9,7 @@ export const both = (el, zh, en) => el.replaceChildren(...[['zh', zh], ['en', en
 
 export function createStars({ canvas, field, title, say, picks, solve, dust, onLit, still = false, cell = 3 }) {
   const g = canvas.getContext('2d'), found = new Set(), best = FIGURES.map(f => shortestTour(f.p.map(([x, y]) => ({ x, y }))));
-  let W = 0, box = { x: 0, y: 0, s: 1 }, at = -1, pts = [], fill = [], order = [], phase = 'off', since = 0, clock = 0, run = 0, passed = 0, shown = false, mouse = null, drag = false, near = -1, dots = [], own = false, path = [], quiet = 0, struck = [];      // quiet: seconds since a hand was here; struck: when the line came to each star
+  let W = 0, box = { x: 0, y: 0, s: 1 }, at = -1, pts = [], fill = [], order = [], phase = 'off', since = 0, clock = 0, run = 0, passed = 0, shown = false, mouse = null, drag = false, near = -1, dots = [], own = false, path = [], quiet = 0, struck = [], prompt = false, stay = 4;      // quiet: seconds since a hand was here; struck: when the line came to each star; prompt: the page has just been opened, and its first figure joins itself at once; stay: how long a figure is there before the next one comes
 
   /* ---- where things are, in cells ---- */
   const place = ([x, y]) => [Math.round((box.x + x * box.s) / cell), Math.round((box.y + y * box.s) / cell)];
@@ -37,12 +37,12 @@ export function createStars({ canvas, field, title, say, picks, solve, dust, onL
   function flown(i) { const { from } = come, p = from.length ? from[i % from.length] : null, q = pts[i] ?? [Math.round(p.x / cell + Math.sin(i * 9.7) * 46), -9 - (i % 5) * 7], x = p ? p.x / cell : q[0], y = p ? p.y / cell : canvas.height + 9, e = risen(i); return [Math.round(x + (q[0] - x) * e + Math.sin(e * Math.PI) * (i % 2 ? 1 : -1) * 16), Math.round(y + (q[1] - y) * e)]; }
   function draw() {
     g.clearRect(0, 0, canvas.width, canvas.height); if (at < 0 || (come && come.k <= 0)) return;
-    const f = FIGURES[at], n = pts.length, lit = phase === 'lit', here = come ? unit((come.k - 0.74) / 0.26) : 1, k = lit ? (still ? 1 : ease(since / 0.7)) * here : 0, P = come ? pts.map((_, i) => flown(i)) : pts;      // here: how much of the lines there is; they go before the stars come down
+    const f = FIGURES[at], n = pts.length, lit = phase === 'lit', here = come ? unit((come.k - 0.74) / 0.26) : 1, k = lit ? (still ? 1 : ease(since / 0.5)) * here : 0, P = come ? pts.map((_, i) => flown(i)) : pts;      // here: how much of the lines there is; they go before the stars come down
     if (come) for (let i = n; i < come.from.length; i++) { const e = risen(i); if (e > 0 && e < 1) star(flown(i), 2, e < 0.5 ? GOLD : PALE); }
     if (lit) {                                                    // the figure itself, sprinkled in; a brighter band runs through it once
       const x0 = Math.min(...pts.map(p => p[0])), band = x0 + (since / 1.1) * (canvas.width * 0.7); g.fillStyle = 'rgba(255,214,130,.62)';
       for (let i = 0; i < fill.length; i += 3) { const glow = Math.max(0, 1 - Math.abs(fill[i] + fill[i + 1] * 0.5 - band) / 16); if (fill[i + 2] < 0.17 * k + glow * 0.55) g.fillRect(fill[i], fill[i + 1], 1, 1); }
-      const a = (still ? 1 : ease((since - 0.35) / 1.1)) * here; if (a > 0) for (const q of f.art) for (let i = 1; i < q.length; i++) line(place(q[i - 1]), place(q[i]), PALE, { gap: 0, part: a });
+      const a = (still ? 1 : ease((since - 0.15) / 0.8)) * here; if (a > 0) for (const q of f.art) for (let i = 1; i < q.length; i++) line(place(q[i - 1]), place(q[i]), PALE, { gap: 0, part: a });
     }
     const edges = lit || phase === 'join' ? path : order, tint = lit ? GOLD : phase === 'miss' ? ROSE : phase === 'join' ? GOLD : PALE;
     if (here > 0) { for (let i = 1; i < edges.length; i++) line(P[edges[i - 1]], P[edges[i]], tint, { part: here }); if (lit || phase === 'miss') line(P[edges[edges.length - 1]], P[edges[0]], tint, { part: here }); }
@@ -75,7 +75,7 @@ export function createStars({ canvas, field, title, say, picks, solve, dust, onL
   }
   function join() { phase = 'join'; since = 0; run = 0; passed = 0; path = [best[at].order[0]]; struck = []; struck[path[0]] = clock; order = []; own = false; say.replaceChildren(); solve.disabled = true; }
   function light() {
-    phase = 'lit'; since = 0; path = own ? order.slice() : best[at].order.slice(); found.add(at); chart(); solve.disabled = true; const f = FIGURES[at]; both(title, f.zh, f.en); title.classList.add('on');
+    phase = 'lit'; since = 0; stay = prompt ? 7 : 4; prompt = false; path = own ? order.slice() : best[at].order.slice(); found.add(at); chart(); solve.disabled = true; const f = FIGURES[at]; both(title, f.zh, f.en); title.classList.add('on');
     if (own) both(say, '就是最短的一圈。', 'That is the shortest loop.'); else say.replaceChildren();
     if (still) return; for (let i = 0; i < pts.length; i++) { const p = px(i); dust.puff(p.x, p.y, { n: 9, speed: 120, reach: 4 }); } const m = pts.reduce((s, p) => [s[0] + p[0] / pts.length, s[1] + p[1] / pts.length], [0, 0]); onLit?.(m[0] * cell, m[1] * cell);
   }
@@ -94,25 +94,25 @@ export function createStars({ canvas, field, title, say, picks, solve, dust, onL
   solve.addEventListener('click', () => { own = false; if (still) { order = []; light(); } else join(); });
 
   return {
-    names: FIGURES.map(f => f.zh).join(''), get phase() { return phase; }, get found() { return found.size; }, /** Somebody is drawing a line with a finger. */ get busy() { return drag; }, pick, visit, best,
+    names: FIGURES.map(f => f.zh).join(''), get phase() { return phase; }, get found() { return found.size; }, /** Since the page was opened a figure has been joined. */ get done() { return shown && !prompt; }, /** Somebody is drawing a line with a finger. */ get busy() { return drag; }, pick, visit, best,
     /** `area`: where the figure may go, in pixels of the section. */
     resize(w, h, area) { W = w; room = area; canvas.width = Math.ceil(w / cell); canvas.height = Math.ceil(h / cell); canvas.style.width = canvas.width * cell + 'px'; canvas.style.height = canvas.height * cell + 'px'; lay(); if (still) draw(); },
     /** The map's stops fly up to be stars, or the stars come down to be stops again: `from` in pixels, `k` how far they are, 0 … 1. */
     rise(from, k) { if (phase === 'off') { at = next(); phase = 'play'; lay(); chart(); } come = { from, k }; title.classList.toggle('on', phase === 'lit' && k > 0.9); draw(); },
     /** The page has been opened, or the film has come back to it before it was left. */
-    enter() { const there = !!come; come = null; if (shown) { title.classList.toggle('on', phase === 'lit'); return; } shown = true; if (still) { pick(0); light(); } else if (there) pick(at, true); else pick(next()); },
+    enter() { const there = !!come; come = null; if (shown) { title.classList.toggle('on', phase === 'lit'); return; } shown = true; prompt = !still; if (still) { pick(0); light(); } else if (there) pick(at, true); else pick(next()); },
     /** The page is not there any more: the next time it begins with another figure. */
-    leave() { if (phase === 'off') return; phase = 'off'; come = mouse = null; shown = drag = false; order = []; path = []; near = -1; dots = []; field.replaceChildren(); say.replaceChildren(); title.classList.remove('on'); g.clearRect(0, 0, canvas.width, canvas.height); },
+    leave() { if (phase === 'off') return; phase = 'off'; come = mouse = null; shown = drag = prompt = false; order = []; path = []; near = -1; dots = []; field.replaceChildren(); say.replaceChildren(); title.classList.remove('on'); g.clearRect(0, 0, canvas.width, canvas.height); },
     tick(dt) {
       if (at < 0 || come) return; clock += dt; since += dt; quiet += dt; const n = pts.length;
-      if (phase === 'pop' && since > 0.35 + n * 0.055) { phase = 'play'; since = 0; } if (phase === 'play' && !still && !order.length && since > 0.9 && quiet > (mouse ? 7 : 0.9)) join();      // nobody joins them by hand: they do it themselves
+      if (phase === 'pop' && since > 0.35 + n * 0.055) { phase = 'play'; since = 0; } if (phase === 'play' && !still && !order.length && (prompt ? !drag : since > 0.9 && quiet > (mouse ? 7 : 0.9))) join();      // nobody joins them by hand: they do it themselves
       if (phase === 'join') {
-        const o = best[at].order; let go = dt * (best[at].length * box.s / cell) / 1.7;
+        const o = best[at].order; let go = dt * (best[at].length * box.s / cell) / (prompt ? 0.7 : 1.1);
         while (go > 0 && passed < o.length) { const a = pts[o[passed]], b = pts[o[(passed + 1) % o.length]], d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (run + go < d) { run += go; go = 0; } else { go -= d - run; run = 0; passed++; if (passed < o.length) { path.push(o[passed]); struck[o[passed]] = clock; } } }
         if (passed >= o.length) light();
       }
       if (phase === 'miss' && since > 2.6) { order = []; phase = 'play'; }
-      if (phase === 'lit' && !still && since > 3.8 && quiet > 1.2) pick(next());
+      if (phase === 'lit' && !still && since > stay && quiet > 1.2) pick(next());
       draw();
     },
   };

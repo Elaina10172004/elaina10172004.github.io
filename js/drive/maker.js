@@ -4,9 +4,10 @@ import { buildTown } from './town.js';
 import { buildCar, buildBus, buildWalker } from './cars.js';
 import { loadDolls } from './dolls.js';
 import { buildCity, furnish } from './city.js';
+import { relief } from './relief.js';
 
 export async function make(dollsUrl) {
-  const dolls = await loadDolls(dollsUrl), town = buildTown();
+  const dolls = await loadDolls(dollsUrl), town = buildTown(); town.relief = relief(town.mesh);
   const net = buildCity(); return { town, dolls, cars: { ...Object.fromEntries(['sedan', 'mini', 'suv', 'van', 'truck'].map(k => [k, buildCar(k)])), bus: buildBus(), man: buildWalker() }, net, city: furnish(net) };
 }
 if (typeof document === 'undefined') onmessage = async e => {

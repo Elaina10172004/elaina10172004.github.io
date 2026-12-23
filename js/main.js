@@ -7,8 +7,9 @@ import { createPortrait } from './portrait.js';
 import { createPages } from './pages.js';
 import { createBar } from './bar.js';
 import { createStars } from './stars.js';
+import { createVisit } from './visit.js';
 import { createDust } from './dust.js';
-import { AT, CUES, FILMS, GREEN, reel, looks } from './cues.js';
+import { AT, CUES, FILMS, GREEN, reel, when, looks } from './cues.js';
 import { watchPulls } from './prs.js';
 import { tone } from './palette.js';
 import { frame as breath, SHEET, MODEL } from './gl.js';
@@ -18,7 +19,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const unit = t => Math.min(1, Math.max(0, t)), mix = (a, b, t) => a + (b - a) * t, soft = t => { t = unit(t); return t * t * (3 - 2 * t); }, span = (a, b, t) => soft((t - a) / (b - a));
 const keep = (box, key, value) => { try { if (value === undefined) return window[box].getItem(key); window[box].setItem(key, value); } catch { /* private mode */ } return null; };
 
-const stage = $('#stage'), heroEl = $('#top'), about = $('#about'), paper = $('#portrait'), road = $('#drive'), lot = $('#junction'), night = $('#stars'), made = $('#made'), foot = $('#contact'), nightFoot = $('#stars .foot'), heroFoot = $('.hero .foot'), heading = $('#about h2'), headline = document.createRange(), closing = $('.close'), knobs = $('.knobs'), ruler = document.createRange(), ends = e => Math.max(...[...e.children].map(c => { ruler.selectNodeContents(c); return ruler.getBoundingClientRect().right; })), barEl = $('#tape');
+const stage = $('#stage'), heroEl = $('#top'), about = $('#about'), paper = $('#portrait'), road = $('#drive'), lot = $('#junction'), night = $('#stars'), made = $('#made'), foot = $('#contact'), nightFoot = $('#stars .foot'), heroFoot = $('.hero .foot'), heading = $('#about h2'), headline = document.createRange(), closing = $('.close'), knobs = $('.knobs'), ruler = document.createRange(), ends = e => Math.max(...[...e.children].map(c => { ruler.selectNodeContents(c); return ruler.getBoundingClientRect().right; })), barEl = $('#tape'), next = $('#next');
 const cell = Math.min(innerWidth, innerHeight) < 600 ? 2.5 : 3;
 const time = createClock({ root, dial: $('#dial'), hold: $('#hold'), readout: $('#hour'), bar: $('meta[name="theme-color"]') });
 const sky = root.classList.contains('flat') ? null : createSky($('#sky'), { pixel: cell }), rich = !!sky; if (!rich) root.classList.add('flat');      // without WebGL the scenes stand below each other as pictures
@@ -32,12 +33,13 @@ let drive = null, asked = false, cutting = 0;
 const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || !!drive?.baked || plain());
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
-const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || !!e.target.closest?.('#dial'), cut }), bar = createBar(barEl, pages);
+const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || !!e.target.closest?.('#dial'), cut }), bar = createBar(barEl, pages);
+const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: p => drive?.mark(p) ?? null, close: (w, h) => drive?.close(w, h) ?? 1, get deep() { return drive?.deep ?? 1.25; } }, drop: pages.drop });      // the reader's hands on the floating island
 const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
 const SWEEPS = [[0.62, 0.46, 0.86], [0.98, 0.66, 0.55], [1, 0.80, 0.50], [0.78, 0.55, 0.80], [0.42, 0.34, 0.62], [0.35, 0.28, 0.56]];
 
 /* ---- state ---- */
-let clock = 0, portrait = null, spots = {}, lift = null, skyAt = -1, skyKey = '', roadTime = 52, shot = null, filmAt = -1, stale = true, told = '', scene = '', hourOf = 0, stops = null, shown = null, width = 0, height = 0, moving = 0, before = -1, passed = 0, pace = 16, kept = -1;
+let clock = 0, portrait = null, spots = {}, lift = null, skyAt = -1, skyKey = '', roadTime = 52, shot = null, filmAt = -1, stale = true, told = '', scene = '', hourOf = 0, stops = null, shown = null, width = 0, height = 0, moving = 0, before = -1, passed = 0, pace = 16, kept = -1, more = false;
 let look = { x: 0, y: 0, tx: 0, ty: 0 }, mouse = null, led = 0, hold = null, ring = null, freeze = 0;
 const wakes = new Float32Array(24);
 
@@ -56,7 +58,7 @@ function survey() {
   const H = stage.clientHeight, W = innerWidth, top = e => e.getBoundingClientRect().top + scrollY; if (rich) { pages.measure(); bar.measure(); } const box = paper.getBoundingClientRect(), base = stage.getBoundingClientRect();
   const fc = getComputedStyle(heroFoot), hidden = parseFloat(fc.bottom) || 0, up = H > W && W <= 900, seen = H - hidden;                       // `hidden`: what a phone's toolbar may cover at the bottom
   root.classList.toggle('short', up && W <= 640 && seen < 720); root.classList.toggle('tiny', up && W <= 640 && seen < 600);
-  if (up) { const art = `${Math.round(Math.max(130, Math.min(W, H * 0.5, seen - barEl.offsetHeight - 30 - about.querySelector('.words').offsetHeight)))}px`; if (about.style.getPropertyValue('--art') !== art) { about.style.setProperty('--art', art); portrait?.resize(); } } else about.style.removeProperty('--art');
+  if (up) { const art = `${Math.round(Math.max(130, Math.min(W, H * 0.5, seen - barEl.offsetHeight - 66 - about.querySelector('.words').offsetHeight)))}px`; if (about.style.getPropertyValue('--art') !== art) { about.style.setProperty('--art', art); portrait?.resize(); } } else about.style.removeProperty('--art');
   const hb = heading.getBoundingClientRect(), kb = knobs.getBoundingClientRect(); spots = { H, W, line: [hb.left - 10, hb.top - base.top + hb.height * 0.62, headline.getBoundingClientRect().width * 0.9],
     seen, lip: (heroFoot.offsetHeight + hidden) / H, rim: (nightFoot.offsetHeight + hidden) / H, low: seen - heroFoot.offsetHeight, side: parseFloat(fc.paddingLeft), made: top(made), foot: top(foot), footH: foot.offsetHeight, fine: foot.offsetHeight - foot.querySelector('.fine').offsetTop, words: { top: closing.offsetTop, bottom: closing.offsetTop + closing.offsetHeight, right: ends(closing) }, said: ends(heroFoot.querySelector('.who')), knobs: { left: kb.left, bottom: kb.bottom - base.top }, art: { x: box.left - base.left, y: box.top - base.top, w: box.width } }; flight?.resize(W, H, spots.low, spots.side, spots.said);
 }
@@ -68,12 +70,13 @@ function fitStars() {
   const w = night.clientWidth, h = night.clientHeight, tall = h > w, top = tall ? h * 0.07 : h * 0.08, floor = Math.min(tall ? h * 0.47 : h * 0.585, (spots.seen ?? h) - nightFoot.offsetHeight - 20) - 34, wide = Math.min(w * (tall ? 0.84 : 0.7), 1100);
   stars.resize(w, h, { x: (w - wide) / 2, y: top, w: wide, h: Math.max(90, floor - top) });
 }
+const lying = matchMedia('(max-height: 620px) and (orientation: landscape)');      // the sign stands beside the bar, not above it
 function fitDrive() {
-  if (!drive) return; stale = true; const w = lot.clientWidth, h = lot.clientHeight, tall = h > w && innerWidth <= 900, beats = road.querySelector('.beats'), need = Math.max(...$$('#drive .beat').map(e => e.offsetHeight)), low = barEl.offsetHeight + h - (spots.seen ?? h);
+  if (!drive) return; stale = true; const w = lot.clientWidth, h = lot.clientHeight, tall = h > w && innerWidth <= 900, beats = road.querySelector('.beats'), need = Math.max(...$$('#drive .beat').map(e => e.offsetHeight)), low = barEl.offsetHeight + (tall ? 42 : 0) + h - (spots.seen ?? h);
   const share = tall ? Math.min(0.69, Math.max(0.28, 1 - (need + low + 18) / h)) : 1; road.style.setProperty('--share', (share + 0.015).toFixed(4));
   const last = beats.lastElementChild, top = beats.getBoundingClientRect().top, end = Math.max(...[...last.children].map(e => e.getBoundingClientRect().bottom)) - top;      // how far down the words over the city reach: it is darker behind them
   const range = document.createRange(), reach = tall ? 0 : Math.max(...[...beats.firstElementChild.children].map(e => { range.selectNodeContents(e); return range.getBoundingClientRect().right; })) / w;
-  drive.resize(w, h, { share, reach, right: tall ? 0 : (beats.offsetLeft + beats.offsetWidth) / w + 0.055, words: [(beats.offsetLeft + last.offsetWidth) / w, (beats.offsetTop + end) / h], floor: (tall ? low : barEl.offsetHeight * 0.73 + 13) / h });
+  drive.resize(w, h, { share, reach, right: tall ? 0 : (beats.offsetLeft + beats.offsetWidth) / w + 0.055, words: [(beats.offsetLeft + last.offsetWidth) / w, (beats.offsetTop + end) / h], floor: (tall ? low : barEl.offsetHeight * 0.73 + 13) / h, foot: (barEl.offsetHeight + (lying.matches ? 4 : 46)) / h });
 }
 /* the drive is fetched and built on the side as soon as the name is written, or when somebody turns the first page */
 function callDrive() {
@@ -126,6 +129,7 @@ for (const el of [heroEl, foot]) {
   el.addEventListener('pointerdown', e => { if (e.button || !rich || e.target.closest('a, button, input, .foot, .close, .fine, .knobs')) return; hold = { x: e.clientX, y: e.clientY, t: 0, touch: e.pointerType === 'touch' }; if (hold.touch) { mouse = { x: e.clientX, y: e.clientY }; led = 4.5; } });
   el.addEventListener('contextmenu', e => { if (hold?.touch) e.preventDefault(); });
 }
+next.addEventListener('click', () => { if (more) scrollBy({ top: innerHeight * 0.75, behavior: still ? 'instant' : 'smooth' }); else pages.turn(1, 0.3); });
 const release = () => { if (hold && hold.t > 0.32 && !still) { ring = { x: hold.x, y: hold.y, t: 0 }; dust.puff(hold.x, hold.y, { n: 70, speed: 360 }); } hold = null; };
 addEventListener('pointerup', release); addEventListener('pointercancel', () => { hold = null; }); addEventListener('blur', () => { hold = null; });
 
@@ -145,7 +149,7 @@ function beside(p, { keep: [left, up, down] }, top) {
   return { x: Math.max(p.x, left), y: Math.min(Math.max(p.y, up), down) };
 }
 /** The hour a scene belongs to; the sky runs there while she comes in. */
-const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hour) time.travel(h, 2.2); else if (h && time.hour > 4.6 && time.hour < 20.9) time.travel(h, CUES.night[1] - CUES.night[0]); };
+const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hour) time.travel(h, when(AT.look) - when(AT.sweep)); else if (h && time.hour > 4.6 && time.hour < 20.9) time.travel(h, when(AT.zero + CUES.night[1]) - when(AT.zero + CUES.night[0])); };
 
 /* ---- one step of everything that is in view ---- */
 function tick(dt, now) {
@@ -201,12 +205,13 @@ function tick(dt, now) {
   if (inAbout && flight && !still) { const cut = L < LEAP.end - 0.6 ? unit((flight.broom.x + 20 - spots.line[0]) / (spots.line[2] / 0.9 + 20)) : 1; heading.style.clipPath = cut >= 1 ? '' : `inset(-20% ${((1 - cut) * 100).toFixed(1)}% -20% -4%)`; }      // the broom brushes the heading onto the page
 
   /* the drive */
+  guest.tick(dt, inDrive && pages.page === pageOf('drive') && pages.resting && past === 0 && !!drive?.baked, mouse, look);
   if (inDrive) {
     /* only the words of the page the way leads to, and none while a page is just passed through */
     const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here !== 1 ? '-1' : t >= CUES.aside[1] - 0.5 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
     if (frozen && drive?.rush()) stale = true;                                                // the painting stands still: time for what had to be put off
     if (drive && (live || stale || turning || t !== filmAt || !shot)) {
-      if (live) roadTime += air; const r = drive.frame({ dt: live ? (pages.paused ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live, hour: time.hour, look, dusk: Math.max(0, N) });
+      if (live) roadTime += air; const r = drive.frame({ dt: live ? (pages.paused ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
       if (r) { shot = r; stale = false; filmAt = t; }
     }
     const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
@@ -214,7 +219,7 @@ function tick(dt, now) {
   const veil = plain() ? span(2.2, 3.4, t) * (1 - span(0.3, 1.4, N)) : 1 - span(1.7, 2.4, N); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
 
   /* the stars: lights of the city rise into the sky */
-  if (inStars) { if (T >= AT.stars - 1e-3 || still) stars.enter(); else { if (!stops && drive) stops = drive.stops(); stars.rise(stops ?? [], unit((N - 0.1) / 2.5)); } stars.tick(dt); } else if (N <= 0) { stars.leave(); stops = null; }
+  if (inStars) { if (N >= 2.6 || still) stars.enter(); else { if (!stops && drive) stops = drive.stops(); stars.rise(stops ?? [], unit((N - 0.1) / 2.5)); } stars.tick(dt); } else if (N <= 0) { stars.leave(); stops = null; }
 
   /* one sky for everybody */
   const footTop = spots.foot - past, inFoot = footTop < H, whose = inFoot && (!inFilm || footTop < H * 0.5) ? 'foot' : !inFilm ? '' : group === 'top' || group === 'leap' ? 'hero' : covers && N <= 0 ? 'drive' : inStars ? 'stars' : 'about';
@@ -238,7 +243,12 @@ function tick(dt, now) {
   /* the bar */
   const tall = H > W, pale = inDrive && past === 0 && ((t > 2.3 && t < CUES.plane[0] + 0.1) || (t > CUES.lights[0] + 0.1 && (tall ? t < CUES.seek[0] : N < 1.4))); if (barEl.classList.contains('pale') !== pale) barEl.classList.toggle('pale', pale);      // light on dark as soon as the lights of the city come on
   const solid = rich && spots.made - past < H - 24 && footTop > H - 24; if (barEl.classList.contains('solid') !== solid) barEl.classList.toggle('solid', solid);      // the list runs on underneath the bar
-  const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); bar.tick(dt, early || root.classList.contains('cut')); if (pages.page !== kept) { kept = pages.page; keep('sessionStorage', 'at', kept); }
+  const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); 
+  /* what a page has to show is over: from now on it says how to go on; `more`: a list that is longer than the window goes on itself */
+  more = !inFilm && footTop > H + 8;
+  const over = !root.classList.contains('cut') && !early && pages.resting && !pages.last && (!inFilm || past < 1) && (group === 'top' ? !flight || flight.rested > 0.9 : group === 'stars' && inFilm ? stars.done || pages.calm > 7 : inFilm ? Math.abs(pages.place - Math.round(pages.place)) < 1e-3 : more ? past < spots.made + 6 && pages.calm > 0.4 : footTop > H * 0.8);
+  if (next.classList.contains('on') !== over) next.classList.toggle('on', over); if (next.classList.contains('pale') !== pale) next.classList.toggle('pale', pale);
+  bar.tick(dt, !over); if (pages.page !== kept) { kept = pages.page; keep('sessionStorage', 'at', kept); }
 }
 
 /* ---- begin ---- */
