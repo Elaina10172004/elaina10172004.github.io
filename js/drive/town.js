@@ -3,7 +3,7 @@
 import { Kit, dice } from './kit.js';
 import { Green, HABIT } from './green.js';
 import { workshop, DARK, GOLD } from './parts.js';
-import { houses } from './houses.js';
+import { houses, dormers } from './houses.js';
 import { streets } from './street.js';
 import { park } from './park.js';
 import { isle } from './isle.js';
@@ -21,11 +21,9 @@ const TREES = [
 const GROVE = [[-20.9, 24.2, 'green', 0.84, 'broad'], [-28.3, 24.4, 'gold', 0.86], [-33.6, 23.2, 'lime', 0.72, 'slim'], [-38.8, 24.6, 'gold', 0.80, 'slim'], [-28.0, 31.0, 'lime', 0.66], [-34.2, 32.0, 'plum', 0.80, 'broad'], [-31.6, 36.4, 'green', 0.92, 'plane'], [-28.4, 37.6, 'gold', 0.70, 'slim'], [-19.0, 28.0, 'deep', 0.70], [-18.9, 33.8, 'plum', 0.66]];
 const YARDS = [[36.6, 20.1, 'green', 0.9], [36.0, 25.7, 'gold', 0.86], [37.0, 31.1, 'green', 0.92], [36.2, 36.7, 'lime', 0.96], [35.4, -37.4, 'green', 0.95], [22.0, -38.0, 'gold', 0.9], [-17.8, -36.0, 'green', 0.9]];
 
-export function buildTown() {
-  const roll = dice(20261), k = new Kit(80), g = new Green(k, roll), P = workshop(k, g, roll), H = houses(k, g, P, roll), S = streets(k, g, P, roll), T = S.things, pick = a => a[Math.floor(roll() * a.length)], say = globalThis.NOTE ? (name, f) => { const a = [k.t, g.n, k.l, performance.now(), k.b]; f(); globalThis.NOTE(name, (k.t - a[0]) / 3, g.n - a[1], (k.l - a[2]) / 7, performance.now() - a[3], (k.b - a[4]) / 3); } : (_, f) => f();
-
-  /* ---- what the shops put out on the pavement; the frame is the wall's, the way in is free ---- */
-  P.front = (o, { x, w, dx, W, doors }) => {
+/** What the shops put out on the pavement; the frame is the wall's, the way in is free. */
+export function display(k, g, P, T, roll) {
+  const pick = a => a[Math.floor(roll() * a.length)]; return (o, { x, w, dx, W, doors }) => {
     const L = x - w / 2, along = (n, f) => { for (let i = 0; i < n; i++) f(L + (i + 0.5) * w / n, i); }, what = o.goods;
     if (what === 'flower') { along(Math.round(w / 0.36), (X, i) => { P.bucket(X, 0, 0.66 + 0.06 * (i % 2), pick(['rose', 'sun', 'blue', 'white', 'red', 'mixed']), 1.35); }); k.fine(() => { k.use('wood', '#a8744c'); k.slab(x, 0.42, 0.26, w * 0.96, 0.05, 0.36, 0.015, 'b', 0.4); for (const q of [-1, 1]) k.slab(x + q * w * 0.42, 0, 0.26, 0.06, 0.42, 0.32, 0.01, 'b', 0); }, 0.6); along(Math.round(w / 0.4), (X, i) => (i % 3 === 2 ? P.pot(X, 0.47, 0.26, 0.13, 'bloom') : P.bucket(X, 0.47, 0.26, pick(['rose', 'sun', 'blue', 'white', 'red']), 1.05))); P.pot(dx - doors * 0.78, 0, 0.42, 0.24, 'tall'); P.pot(dx + doors * 0.62, 0, 0.36, 0.2, 'cone', '#f2e3d0'); P.easel(L + w * 0.12, 0, 1.35, 0.3); }
     else if (what === 'fruit') { for (let r = 0; r < 2; r++) along(Math.round(w / 0.62), (X, i) => { k.fine(() => { k.use('wood', '#a8744c'); k.box(X, 0, 0.34 + (1 - r) * 0.42, 0.54, 0.26 + r * 0.26, 0.34, 'nb', 0); }); P.crate(X, 0.26 + r * 0.26, 0.34 + (1 - r) * 0.42, 0.52, 0.36, ['#e0483f', '#f29a3a', '#f2cf4a', '#7fb04a', '#8a4a86', '#e87a4a', '#c9d860'][(i * 2 + r * 3) % 7]); }); P.crate(L + 0.2, 0, 1.25, 0.5, 0.36, '#e87a4a'); k.fine(() => { for (let i = 0; i < 4; i++) { k.use('plain', ['#e8893a', '#d9702e', '#f0a848', '#e8893a'][i]); const X = x + (i - 1.5) * 0.36, Z = 1.18 + 0.1 * (i % 2), R = 0.15 + 0.05 * roll(); k.loft(Array.from({ length: 7 }, (_, j) => { const a = (j / 6 - 0.5) * Math.PI, c = Math.max(0.05, Math.cos(a)) * R; return Array.from({ length: 16 }, (_, q) => { const t = q / 16 * TAU, e = c * (0.9 + 0.12 * Math.abs(Math.cos(t * 4))); return [X + Math.cos(t) * e, R * 0.72 + Math.sin(a) * R * 0.72, Z - Math.sin(t) * e]; }); }), { caps: 'az' }); k.use('bark', '#6f7a4a'); k.rod([X, R * 1.36, Z], [X + 0.03, R * 1.36 + 0.08, Z], 0.02, 5, 0); } }); P.easel(dx - doors * 0.9, 0, 1.0, -doors * 0.4); }
@@ -39,6 +37,12 @@ export function buildTown() {
     else if (what === 'post') { k.fine(() => { let y = 0; for (const [w0, h, c, r] of [[0.52, 0.34, '#c99a62', 0.1], [0.42, 0.26, '#b98a5e', -0.2], [0.3, 0.2, '#d9b07a', 0.3]]) { k.at(L + 0.5, y, 0.55, r, () => { k.use('plain', c); k.slab(0, 0, 0, w0, h, w0 * 0.8, 0.015, 'b', 0.3); k.use('plain', '#e8627f'); k.box(0, 0, 0, 0.03, h + 0.006, w0 * 0.8 + 0.01, 'b', 0); k.box(0, 0, 0, w0 + 0.01, h + 0.006, 0.03, 'b', 0); }); y += h; } }, 0.6); P.pot(dx + doors * 0.62, 0, 0.35, 0.2, 'bloom'); }
     else for (const q of [-1, 1]) P.pot(dx + q * 0.74, 0, 0.32, 0.2, q > 0 ? 'cone' : 'bloom', '#f2e3d0');
   };
+}
+
+export function buildTown() {
+  const roll = dice(20261), k = new Kit(80), g = new Green(k, roll), P = workshop(k, g, roll), H = houses(k, g, P, roll), S = streets(k, g, P, roll), T = S.things, pick = a => a[Math.floor(roll() * a.length)], say = globalThis.NOTE ? (name, f) => { const a = [k.t, g.n, k.l, performance.now(), k.b]; f(); globalThis.NOTE(name, (k.t - a[0]) / 3, g.n - a[1], (k.l - a[2]) / 7, performance.now() - a[3], (k.b - a[4]) / 3); } : (_, f) => f();
+
+  P.front = display(k, g, P, T, roll);
 
   /* ---- ground ---- */
   say('road', () => { S.road(); S.rose(); }); say('pavement', S.pavement);
@@ -78,7 +82,7 @@ export function buildTown() {
   g.litter(700, q => { const a = Math.floor(q() * 4), u = -WEST + q() * (WEST + EAST), v = EAST + q() * (HALF - EAST), t = turn(a), c = Math.cos(t), s = Math.sin(t), e = Math.min(u + WEST, EAST - u); return e < 0.9 || q() < 0.10 ? [u * c + v * s, -u * s + v * c] : null; }, 0.02, { size: 0.075 }); g.litter(260, q => { const u = q() < 0.5 ? 13.98 - q() * 0.7 : 14 + q() * 6, v = 15 + q() * 24; return [u, v]; }, 0.02, { size: 0.07 });
 
   /* ---- the ground it all stands on ---- */
-  say('slab', () => isle(k, g, P, roll));
+  let rock; say('slab', () => { rock = isle(k, g, P, roll); }); k.later(() => dormers(k, g)); say('plain sides', () => k.finish());
 
-  return { mesh: k.data(), greens: g.data(), lamps: S.lampSpots, glows: S.glows, clocks: H.clocks };
+  return { mesh: k.data(), greens: g.data(), lamps: S.lampSpots, glows: S.glows, clocks: H.clocks, rock };
 }

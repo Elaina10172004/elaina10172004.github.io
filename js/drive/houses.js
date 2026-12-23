@@ -1,17 +1,19 @@
-// The houses around the junction. Each is built about its own middle, x east, z south, standing on y = 0; what the camera never sees
-// (their north and east sides) stays plain.
-import { tint } from './kit.js';
-import { IRON, DARK, GOLD, CREAM } from './parts.js';
+// The houses around the junction. Each is built about its own middle, x east, z south, standing on y = 0. The camera of the film never sees
+// their north and east sides: these stay plain, and whoever turns the island by hand is shown other ones (backs.js).
+import { tint, dice } from './kit.js';
+import { workshop, IRON, DARK, GOLD, CREAM } from './parts.js';
+import { CURB } from './plan.js';
 import { DAB } from './green.js';
 
 const TAU = Math.PI * 2, SAGE = '#7f9f8a', RED = '#a93644', NAVY = '#34458c', VIOLET = '#5b4a9c', RUST = '#c4603f', MOSS = '#4f7f68', PLUM = '#7a3f62', OCHRE = '#d9993f', TEAL = '#2f7278';
 
-export function houses(k, g, P, roll) {
+/** What every house is made with: walls by the storey, doors, corners, half-timbering. */
+export function carpentry(k, g, P, roll) {
   const pick = a => a[Math.floor(roll() * a.length)], south = (d, f) => k.at(0, 0, d / 2, 0, f), west = (w, f) => k.at(-w / 2, 0, 0, -Math.PI / 2, f);
   /** n bays between X0 and X1; `each(i)` says what stands in every one of them, nothing means bare wall. */
   const storey = (wall, X0, X1, n, y0, y1, each) => { const w = (X1 - X0) / n; for (let i = 0; i < n; i++) { const a = X0 + i * w, o = each(i, n); if (!o) { P.blank(a, a + w, y0, y1, wall); continue; } P.bay(a, a + w, y0, y1, { wall, ...o }); if (o.balcony) P.balcony(a + w / 2, y0 + 0.03, Math.min(o.balcony, w - 0.1), o.out ?? 0.9, { trim: o.trim, life: o.life, curl: o.curl }); } };
   const door = (o = {}) => ({ w: 1.3, h: 2.22, foot: 0.05, sill: false, band: 0.13, bars: [0.72], ...o });      // a window down to the floor, behind a balcony
-  const plain = (w, d, h, wall) => k.two(() => { k.use(wall[0], wall[1]); k.face([w / 2, 0, d / 2], [w / 2, 0, -d / 2], [w / 2, h, -d / 2], [w / 2, h, d / 2], 3.2); k.face([w / 2, 0, -d / 2], [-w / 2, 0, -d / 2], [-w / 2, h, -d / 2], [w / 2, h, -d / 2], 3.2); });
+  const plain = (w, d, h, wall) => k.later(() => k.two(() => { k.use(wall[0], wall[1]); k.face([w / 2, 0, d / 2], [w / 2, 0, -d / 2], [w / 2, h, -d / 2], [w / 2, h, d / 2], 3.2); k.face([w / 2, 0, -d / 2], [-w / 2, 0, -d / 2], [-w / 2, h, -d / 2], [w / 2, h, -d / 2], 3.2); }));
   const corners = (w, d, h, W = 1.1) => { for (const [x, z] of [[-w / 2, d / 2], [w / 2, d / 2], [-w / 2, -d / 2]]) k.edge([x, 0, z], [x, h, z], W); };
   /** Where the plaster has come off, the bricks show. */
   const bare = (x, y, r, squash = 0.7) => k.fine(() => { const o = roll() * 6, edge = a => r * (0.86 + 0.16 * Math.sin(a * 2 + o) + 0.13 * Math.sin(a * 3 + o * 2)), inside = (X, Y, q) => { const v = Y / squash; return Math.hypot(X, v) < edge(Math.atan2(v, X)) * q; }; k.use('plaster', '#b4938c'); k.shield(Array.from({ length: 16 }, (_, i) => { const a = i / 16 * TAU, q = edge(a) * 0.98; return [x + Math.cos(a) * q, y + Math.sin(a) * q * squash]; }), 0.006); const h = 0.088, w = 0.25, m = Math.ceil(r * squash * 1.2 / h), c = Math.ceil(r * 1.3 / w); for (let j = -m; j <= m; j++) for (let i = -c; i <= c; i++) { const X = (i + (j % 2 ? 0.5 : 0)) * w, Y = j * h; if (!inside(X, Y, 1.04)) continue; k.use('plain', tint(pick(['#c4735a', '#b8654f', '#cf8468', '#a95c4c']), '#e8b89a', 0.25 * roll())); const s = w / 2 - 0.012 - 0.04 * roll() ** 3, t = h / 2 - 0.008; k.face([x + X - s, y + Y - t, 0.014], [x + X + s, y + Y - t, 0.014], [x + X + s, y + Y + t, 0.014], [x + X - s, y + Y + t, 0.014], 9); } });
@@ -24,7 +26,22 @@ export function houses(k, g, P, roll) {
   const vane = (x, y, z) => k.fine(() => { k.use('metal', DARK); k.rod([x, y, z], [x, y + 1.3, z], 0.018, 5, 0.5); k.ball(x, y + 0.62, z, 0.07, 8, 5, 1, null); for (const [a, b] of [[0.26, 0], [0, 0.26]]) k.rod([x - a, y + 0.84, z - b], [x + a, y + 0.84, z + b], 0.010, 4, 0); k.at(x, y + 1.34, z, 0.7, () => { k.use('brass', GOLD); k.rod([-0.42, 0, 0], [0.42, 0, 0], 0.012, 4, 0.5); for (const q of [1, -1]) k.at(0, 0, 0, q > 0 ? 0 : Math.PI, () => { k.shield([[-0.20, 0.01], [0.20, 0.01], [0.20, 0.045], [-0.20, 0.045]], 0.006); k.shield([[-0.11, 0.04], [0.11, 0.04], [0.05 * q, 0.32]], 0.006); k.shield([[0.42 * q, -0.06], [0.42 * q + 0.10, 0], [0.42 * q, 0.06]], 0.006); }); }); }, 0.7);
   const aerial = (x, y, z) => k.fine(() => { k.use('metal', '#6d6a94'); k.rod([x, y, z], [x, y + 1.7, z], 0.014, 4, 0.4); for (const [h, l] of [[1.6, 0.5], [1.42, 0.42], [1.24, 0.34]]) k.rod([x - l, y + h, z], [x + l, y + h, z], 0.008, 3, 0); }, 0.6);
 
-  const H = {};
+  /** Half-timbering over a storey of m bays. */
+  const frame = (W, m, y0, h, seed, beam = '#7a5046') => k.fine(() => { k.use('wood', beam); const bw = W / m, t = 0.15; k.box(0, y0 - 0.02, 0.03, W, t, 0.08, 'n', 0.6); k.box(0, y0 + h - t, 0.03, W, t, 0.08, 'n', 0); k.use('wood', beam, 0, 1); for (let i = 0; i <= m; i++) k.box(-W / 2 + i * bw, y0 + t, 0.03, t, h - t * 2, 0.08, 'ntb', 0.6); for (let i = 0; i < m; i++) { const x = -W / 2 + i * bw; if ((i + seed) % 2) { for (const s of [-1, 1]) { const a = s < 0 ? x + 0.08 : x + bw - 0.08, b = s < 0 ? x + bw * 0.22 : x + bw * 0.78, A = [a, y0 + 0.12], C = [b, y0 + h * 0.62]; k.face(...(s < 0 ? [[A[0], A[1], 0.06], [A[0] + 0.15, A[1], 0.06], [C[0] + 0.07, C[1], 0.06], [C[0] - 0.08, C[1], 0.06]] : [[A[0] - 0.15, A[1], 0.06], [A[0], A[1], 0.06], [C[0] + 0.08, C[1], 0.06], [C[0] - 0.07, C[1], 0.06]]), 9); } } } }, 0.7);
+  return { pick, south, west, storey, door, plain, corners, bare, entry, flat, vane, aerial, frame };
+}
+
+/** Dormers on the far slopes. Over the ridges one sees their tops from the front as well, so the very same ones stand in the town and in its back. */
+export function dormers(k, g) {
+  const P = workshop(k, g, dice(77)), stand = (x, z, f) => k.at(x, CURB, z, 0, f), slope = (top, rise, d, z) => top + rise * (1 - Math.abs(z) / (d / 2));
+  stand(26.6, 35.3, () => { for (const x of [-3.6, 1.6]) P.dormer(x, slope(9.9, 3.5, 8.2, 2.75), -2.75, Math.PI, 1.45, 1.35, 1.9, { wall: ['plaster', '#f1c9bd'], c: '#cd6b4b', stuff: 'tiles', trim: '#fff1e6', rise: 0.22 }); });
+  stand(24.3, -27.8, () => { const o = { wall: ['plaster', '#e9ddee'], c: '#5d52a0', trim: '#fff6ea', rise: 0.3 }, out = 0.34 - 0.42 * 1.55 / 3.5 - 0.06; for (const x of [-5.2, -1.75, 1.75, 5.2]) P.dormer(x, 17.02, -6.8 - out, Math.PI, 1.5, 1.75, 1.5, o); for (const z of [-3.9, 0, 3.9]) P.dormer(7.6 + out, 17.02, z, Math.PI / 2, 1.5, 1.75, 1.5, o); });
+  stand(35.7, -27.2, () => { for (const z of [-3.9, -0.6, 4.0]) P.dormer(1.95, 14.05, z, Math.PI / 2, 1.3, 1.2, 1.5, { wall: ['plaster', '#eec78f'], c: '#b9584a', stuff: 'tiles', trim: '#fff3e0' }); });
+  stand(-29.2, -35.5, () => { for (const x of [-7.0, -2.0, 1.6, 7.2]) P.dormer(x, slope(11.95, 4.4, 8.2, 2.6), -2.6, Math.PI, 1.35, 1.25, 1.9, { wall: ['plaster', '#f8ead6'], c: '#a9553f', stuff: 'tiles', trim: '#7a5046' }); });
+}
+
+export function houses(k, g, P, roll) {
+  const { pick, south, west, storey, door, plain, corners, bare, entry, flat, vane, aerial, frame } = carpentry(k, g, P, roll), H = {};
   /* ---- the cream-coloured house: café, hats and books below, a garden on its roof ---- */
   H.cream = () => {
     const w = 12.4, d = 13.2, B = 3.8, wall = ['plaster', '#f6e7d2'], trim = '#fdf4e6', S = SAGE, Y = [B, B + 3.15, B + 6.15, B + 9.1], top = Y[3];
@@ -131,7 +148,6 @@ export function houses(k, g, P, roll) {
   /* ---- the old timbered house behind it ---- */
   H.timber = () => {
     const w = 18.6, d = 8.2, B = 3.4, F = 2.85, n = 3, wall = ['plaster', '#f8ead6'], beam = '#7a5046', trim = '#7a5046', top = B + n * F, rise = 4.4;
-    const frame = (W, m, y0, h, seed) => k.fine(() => { k.use('wood', beam); const bw = W / m, t = 0.15; k.box(0, y0 - 0.02, 0.03, W, t, 0.08, 'n', 0.6); k.box(0, y0 + h - t, 0.03, W, t, 0.08, 'n', 0); k.use('wood', beam, 0, 1); for (let i = 0; i <= m; i++) k.box(-W / 2 + i * bw, y0 + t, 0.03, t, h - t * 2, 0.08, 'ntb', 0.6); for (let i = 0; i < m; i++) { const x = -W / 2 + i * bw; if ((i + seed) % 2) { for (const s of [-1, 1]) { const a = s < 0 ? x + 0.08 : x + bw - 0.08, b = s < 0 ? x + bw * 0.22 : x + bw * 0.78, A = [a, y0 + 0.12], C = [b, y0 + h * 0.62]; k.face(...(s < 0 ? [[A[0], A[1], 0.06], [A[0] + 0.15, A[1], 0.06], [C[0] + 0.07, C[1], 0.06], [C[0] - 0.08, C[1], 0.06]] : [[A[0] - 0.15, A[1], 0.06], [A[0], A[1], 0.06], [C[0] + 0.08, C[1], 0.06], [C[0] - 0.07, C[1], 0.06]]), 9); } } } }, 0.7);
     const four = (W, m, f, s) => { const y0 = B + f * F; storey(wall, -W / 2, W / 2, m, y0, y0 + F, i => ({ w: 0.98, h: 1.28, foot: 0.86, band: 0.10, stuff: 'wood', key: false, trim, frame: '#fff1e0', shutter: (i + f) % 2 ? '#5f8a78' : null, flowers: (i + f) % 2 ? pick(['red', 'rose']) : null })); frame(W, m, y0, F, f + s); };
     south(d, () => { P.blank(-9.3, 3.3, 0, B, ['stone', '#d9c7c2']); P.shop(6.3, 5.6, B, { word: 8, c: '#7a4a3a', goods: 'broom', wall: ['stone', '#d9c7c2'], awning: false, door: 1 }); for (let f = 0; f < n; f++) four(w, 7, f, 0); }); west(w, () => { P.shop(-1.7, 4.4, B, { word: 1, c: MOSS, goods: 'book', wall: ['stone', '#d9c7c2'], reach: 0.8, door: 1 }); P.blank(-4.1, -3.9, 0, B, ['stone', '#d9c7c2']); entry(0.5, 2.2, B, ['stone', '#d9c7c2'], '#8a3f4a'); P.blank(2.2, 4.1, 0, B, ['stone', '#d9c7c2']); for (let f = 0; f < n; f++) four(d, 3, f, 1);
       k.at(0, top, 0, 0, () => { P.window(0, 1.1, 1.0, 1.2, { deep: -0.02, band: 0.1, stuff: 'wood', key: false, trim, frame: '#fff1e0', flowers: 'red', wall }); k.fine(() => { k.use('wood', beam); k.box(0, 0, 0.04, d, 0.16, 0.08, 'n', 0.6); k.box(0, 2.6, 0.04, d * 0.42, 0.14, 0.08, 'n', 0.5); k.use('wood', beam, 0, 1); for (const x of [-2.4, -1.0, 1.0, 2.4]) k.box(x, 0.16, 0.04, 0.14, rise * (1 - Math.abs(x) / (d / 2)) - 0.3, 0.08, 'ntb', 0.4); }, 0.7); }); });

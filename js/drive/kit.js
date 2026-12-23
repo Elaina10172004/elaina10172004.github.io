@@ -16,7 +16,7 @@ const grow = (a, n) => { if (n <= a.length) return a; const b = new a.constructo
 export class Kit {
   constructor(room = 1) {
     this.most = 1e4 * room; this.pos = new Float32Array(3e4 * room); this.dir = new Int8Array(4e4 * room); this.col = new Uint8Array(4e4 * room); this.uv = new Int16Array(2e4 * room); this.look = new Uint8Array(4e4 * room); this.idx = new Uint32Array(6e4 * room); this.big = new Uint32Array(2e4); this.lin = new Float32Array(3e4); this.soft = new Float32Array(7e3); this.q = 0; this.apart = false; this.beam = null;
-    this.n = 0; this.t = 0; this.b = 0; this.l = 0; this.m = [1, 0, 0, 0, 0, 1]; this.stack = []; this.c = [200, 200, 200]; this.mat = 0; this.seed = 0; this.sw = 11; this.shine = 0; this.shade = 255; this.warm = 0; this.pane = false; this.thin = new Uint32Array(6e3); this.p = 0; this.lay = 0; this.grain = 2; this.wired = true; this.core = true; this.both = false; this.ghost = false; this.faint = 1; this.U = 0; this.V = 0;
+    this.n = 0; this.t = 0; this.b = 0; this.l = 0; this.m = [1, 0, 0, 0, 0, 1]; this.stack = []; this.c = [200, 200, 200]; this.mat = 0; this.seed = 0; this.sw = 11; this.shine = 0; this.shade = 255; this.warm = 0; this.pane = false; this.thin = new Uint32Array(6e3); this.p = 0; this.lay = 0; this.last = []; this.front = 0; this.grain = 2; this.wired = true; this.core = true; this.both = false; this.ghost = false; this.faint = 1; this.U = 0; this.V = 0;
   }
   /** Colour, material and a free byte (window number, signal number…) for whatever comes next. `warm`: how much light from inside a shop falls on it (0–255); on cars it says that the colour is the car's own. `pane`: glass one can see through, kept apart. */
   paint(hex, mat = 0, seed = 0) { this.c = rgb(hex); this.mat = mat; this.seed = seed; this.sw = 11; this.shine = mat === 2 ? 70 : 0; if (mat === 2) this.warm = 255; else if (this.warm === 255) this.warm = 0; return this; }
@@ -33,6 +33,9 @@ export class Kit {
   two(f) { const was = this.both; this.both = true; f(this); this.both = was; return this; }
   /** Only there once the model has become blank paper. */
   spare(f) { const was = this.ghost; this.ghost = true; f(this); this.ghost = was; return this; }
+  /** Put off until everything else is there: what comes then can be left out when the model is drawn. */
+  later(f) { this.last.push([this.m, f]); return this; }
+  finish() { this.front = this.t; for (const [m, f] of this.last) { const was = this.m; this.m = m; f(this); this.m = was; } this.last = []; return this; }
   spot(x, y, z) { const [c, n, X, Y, Z, S] = this.m; return [X + (x * c + z * n) * S, Y + y * S, Z + (-x * n + z * c) * S]; }
   /** Which way (x, y, z) points in the end. */
   way(x, y, z) { const [c, n] = this.m; return [x * c + z * n, y, -x * n + z * c]; }
@@ -129,7 +132,7 @@ export class Kit {
   disc(r, n = 12, x = 0, y = 0) { return Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * TAU) * r, y + Math.sin(i / n * TAU) * r]); }
   data() {
     const e = this.l / 7, by = Array.from({ length: e }, (_, i) => i).sort((a, b) => this.lin[b * 7 + 6] - this.lin[a * 7 + 6] || a - b), lin = new Float32Array(this.l + this.q); by.forEach((q, i) => lin.set(this.lin.subarray(q * 7, q * 7 + 7), i * 7)); lin.set(this.soft.subarray(0, this.q), this.l);      // the bold ones first, so that the faint ones can be left out from afar; those of the trees at the end
-    return { pos: this.pos.slice(0, this.n * 3), dir: this.dir.slice(0, this.n * 4), col: this.col.slice(0, this.n * 4), uv: this.uv.slice(0, this.n * 2), look: this.look.slice(0, this.n * 4), idx: this.idx.slice(0, this.t), big: this.big.slice(0, this.b), thin: this.thin.slice(0, this.p), lin, n: this.n, t: this.t, b: this.b, p: this.p, edges: e + this.q / 7, inked: e };
+    return { pos: this.pos.slice(0, this.n * 3), dir: this.dir.slice(0, this.n * 4), col: this.col.slice(0, this.n * 4), uv: this.uv.slice(0, this.n * 2), look: this.look.slice(0, this.n * 4), idx: this.idx.slice(0, this.t), big: this.big.slice(0, this.b), thin: this.thin.slice(0, this.p), lin, n: this.n, t: this.t, front: this.front || this.t, b: this.b, p: this.p, edges: e + this.q / 7, inked: e };
   }
 }
 

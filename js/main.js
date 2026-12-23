@@ -33,8 +33,8 @@ let drive = null, asked = false, cutting = 0;
 const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || !!drive?.baked || plain());
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
-const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || !!e.target.closest?.('#dial'), cut }), bar = createBar(barEl, pages);
-const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: p => drive?.mark(p) ?? null, close: (w, h) => drive?.close(w, h) ?? 1, get deep() { return drive?.deep ?? 1.25; } }, drop: pages.drop });      // the reader's hands on the floating island
+const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
+const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: (p, among) => drive?.mark(p, among) ?? null, reach: (w, h) => drive?.reach(w, h) ?? 1.25, get deep() { return drive?.deep ?? 1.25; }, tilt: (p, el, from) => drive?.tilt(p, el, from) ?? [-30, 48], get whole() { return !!drive?.complete; } }, drop: pages.drop });      // the reader's hands on the floating island
 const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
 const SWEEPS = [[0.62, 0.46, 0.86], [0.98, 0.66, 0.55], [1, 0.80, 0.50], [0.78, 0.55, 0.80], [0.42, 0.34, 0.62], [0.35, 0.28, 0.56]];
 
