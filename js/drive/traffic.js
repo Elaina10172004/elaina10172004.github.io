@@ -1,0 +1,108 @@
+// Signals, cars that follow one another, people who wait for their light. Cars run along fixed curves; only our own car asks the model.
+import { inLane, outLane, turn, bow, HUB, STOP, HALF, CURB } from './town.js';
+import { dice } from './kit.js';
+
+const FAR = 64, WAIT = STOP + 2.6, KINDS = { sedan: 4.7, suv: 4.6, van: 4.95, bus: 10.6, ego: 3.9 };
+const paints = l => l.map(s => [1, 3, 5].map(i => (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2)), TINTS = paints(['#f4f2fb', '#c9cbe6', '#3b4486', '#e58a6f', '#8fb79f', '#d98aa0', '#fdf3e6', '#7f92ea', '#5c5f8f']), COATS = paints(['#f3e2cb', '#8fc4b0', '#7596de', '#e4785a', '#7fb08f', '#d97f98', '#b63e52', '#4a5fb8', '#bda8e2']);      // clothes; and what cars are painted with
+const GOLD = [1, 0.58, 0.045], BLUE = [0.17, 0.25, 0.86];
+/** Phases: 0 north–south turn left, 1 north–south ahead (people cross the east–west arms), 2 and 3 the same for east–west. */
+const PLAN = [[8.4, 2.0], [7.6, 2.6], [5.8, 2.0], [7.6, 2.6]];
+
+/** Measure a polyline and look up places on it. */
+export function track(p) {
+  const n = p.length, L = new Float32Array(n); for (let i = 1; i < n; i++) L[i] = L[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+  const at = (s, k = 0) => { let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (L[m] <= s) lo = m; else hi = m; } const t = (s - L[lo]) / (L[hi] - L[lo] || 1); return [p[lo][0] + (p[hi][0] - p[lo][0]) * t, p[lo][1] + (p[hi][1] - p[lo][1]) * t]; };
+  return { length: L[n - 1], at, points: p, pose(s, reach = 1.35) { const a = at(s - reach), b = at(s + reach), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (b[0] - a[0]) / d, (a[1] - b[1]) / d]; }, bend(s) { const a = at(s - 2.5), b = at(s), c = at(s + 2.5), u = Math.atan2(b[1] - a[1], b[0] - a[0]), v = Math.atan2(c[1] - b[1], c[0] - b[0]); let d = Math.abs(v - u); if (d > Math.PI) d = 2 * Math.PI - d; return d / 2.5; } };
+}
+/** Where people can go without running into a lamp or a bench. WAITS: the lines over a crossing, and where one stands at either end of them. PATHS: on every arm along the road and round its corner: how far from the curb, from where, to where. */
+const WAITS = [[17.0, -11.1, 15.0], [18.0, -11.2, 15.3], [19.2, -12.6, 14.4], [20.1, -11.3, 14.5]], PATHS = [
+  [[4.0, 0.6, 24], [2.6, 1.6, 10.7], [5.2, -0.8, 7.7], [3.2, 17.9, 24]], [[2.4, 1.8, 19.3], [3.4, 9.7, 19.4], [4.1, 0.5, 7.2], [1.7, 8.6, 14.5]],
+  [[2.6, 12.8, 24], [4.7, -0.8, 10.7], [3.5, 10.4, 17.6], [3.0, 1.3, 7.9]], [[2.3, 1.9, 24.2], [3.1, 5.6, 13.5], [3.4, 15.5, 23.1], [5.0, -0.8, 5.6]],
+  [[3.5, 0.8, 24], [2.6, 1.7, 15.5], [4.2, 6.8, 24], [4.9, -0.8, 4.9]], [[3.4, 0.9, 19.5], [2.6, 1.5, 15.7], [4.2, 6.8, 19.5], [5.6, 8.2, 24.2]],
+  [[2.6, 1.7, 24], [3.4, 0.8, 24], [4.6, 3.3, 24], [5.2, 3.4, 24]], [[3.2, 4.6, 24.2], [2.4, 13.8, 24.2], [4.2, 10.9, 24.2], [2.3, 1.9, 9.5]]];
+const rotate = (k, [x, z]) => { const c = Math.cos(turn(k)), s = Math.sin(turn(k)); return [x * c + z * s, -x * s + z * c]; };
+function curve(k, x0, z0, zs, x1, z1, end) { const p = [[x0, FAR], [x0, z0]]; if (zs < z0) p.push([x0, zs]); for (let i = 1; i <= 28; i++) { const t = i / 28, u = 1 - t, a = 0.62; p.push([u ** 3 * x0 + 3 * u * u * t * x0 + 3 * u * t * t * (x1 + a * (x0 - x1)) + t ** 3 * x1, u ** 3 * zs + 3 * u * u * t * (zs - a * (zs - z1)) + 3 * u * t * t * z1 + t ** 3 * z1]); } p.push([end, z1]); return track(p.map(q => rotate(k, q))); }
+/** Left turn from lane i into exit lane j: the painted curve first, the change of lane only in its second half. */
+function left(k, i, j) {
+  const p = [[inLane(i), FAR], [inLane(i), WAIT]], D = Math.PI / 2; for (let n = 0; n <= 30; n++) p.push(bow(i - 0.5, (n / 30) * D)); for (let x = HUB[0] - 2; x > -FAR; x -= 2) p.push([x, -inLane(i)]);
+  const run = track(p), a = WAIT, s0 = FAR - HUB[1], s1 = s0 + (run.length - s0 - (FAR + HUB[0])), from = s0 + 0.42 * (s1 - s0), to = s1 + 8.5, out = [], shift = inLane(i) + outLane(j);
+  for (let s = 0; s <= run.length; s += s < FAR - a || s > to ? 6 : 1) { const [x, z, c, n] = run.pose(s, 0.4), u = Math.min(1, Math.max(0, (s - from) / (to - from))), d = shift * u * u * u * (u * (6 * u - 15) + 10); out.push([x - n * d, z - c * d]); }
+  return track(out.map(q => rotate(k, q)));
+}
+const ahead = k => track([[inLane(3), FAR], [inLane(3), WAIT], [inLane(3), -FAR]].map(q => rotate(k, q)));
+const right = k => curve(k, inLane(4), WAIT, 18.6, 19.4, -outLane(3), FAR);
+/** The road our car takes: up to the line as usual, then exactly along the chosen sample. (`near`: a neighbour far away must not bend a short piece beyond its own end.) */
+const near = (q, b, most) => { const k = Math.min(1, most / (Math.hypot(q[0] - b[0], q[1] - b[1]) || 1)); return [b[0] + (q[0] - b[0]) * k, b[1] + (q[1] - b[1]) * k]; };
+export const chosenRoad = points => { const p = [[inLane(2), FAR]]; for (let i = 0; i < points.length; i += 2) p.push([points[i], points[i + 1]]); p.push([-FAR, points[points.length - 1]]); const o = [p[0]]; for (let i = 0; i < p.length - 1; i++) { const b = p[i], c = p[i + 1], most = 1.5 * Math.hypot(c[0] - b[0], c[1] - b[1]), a = near(p[Math.max(0, i - 1)], b, most), d = near(p[Math.min(p.length - 1, i + 2)], c, most), n = i === 0 || i === p.length - 2 ? 1 : 5; for (let k = 1; k <= n; k++) { const t = k / n; o.push(n === 1 ? c : [0, 1].map(q => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3))); } } return track(o); };
+
+/** Starts empty: let some twenty seconds pass before anybody looks. */
+export function createTraffic() {
+  const roll = dice(4242), cars = [], people = [], stop = FAR - WAIT, made = { sedan: 0, van: 0 }, body = kind => (kind in made ? [['sedan', 'mini'], ['van', 'truck']][kind === 'van' ? 1 : 0][made[kind]++ % 2] : kind); let phase = 1, clock = 2.2, want = 1, gap = Array(16).fill(0), hold = false, hurry = false, cue = false, quiet = false, away = false, other = 1;
+  const LATE = 1.5;                                              // the yellow: nobody enters any more
+  const green = (k, move, soon = LATE) => { const [g] = PLAN[phase], on = clock < g - soon; return on && (move === 'left' ? phase === (k % 2 ? 2 : 0) : move === 'ahead' ? phase === (k % 2 ? 3 : 1) : phase === (k % 2 ? 0 : 2)); };
+  const own = c => (c.move === 'left' ? (c.k % 2 ? 2 : 0) : c.move === 'ahead' ? (c.k % 2 ? 3 : 1) : c.k % 2 ? 0 : 2);     // the phase a car belongs to
+  let busy = false;                                               // somebody from an earlier phase is still in the middle
+  const state = (k, move) => { const [g] = PLAN[phase], mine = move === 'left' ? (k % 2 ? 2 : 0) : (k % 2 ? 3 : 1); return phase !== mine ? 0 : clock < g - LATE ? 2 : clock < g ? 1 : 0; };
+  const signals = new Int32Array(12);
+
+  function arrive(k, i) {
+    const lane = cars.filter(c => c.k === k && c.i === i && c.s < stop + 4), last = Math.min(...lane.map(c => c.s), 1e9), room = k === 0 && i < 3 ? 2 : i === 4 ? 1 : i === 3 ? 2 : 2; if (last < 26 || lane.length >= room) return;
+    if (k === 0 && i === 1 && !want) return;
+    const lead = k === 0 && i < 3 && !lane.length && !(phase === 0) && !cars.some(c => c.tag === i % 2 + 1); const tag = lead ? (i === 2 ? 1 : 2) : 0; if ((k === 0 && i < 3 && ((!lane.length && !lead) || phase === 0)) || (away && tag === 1)) return;
+    const r = roll(), kind = tag === 1 ? 'ego' : tag === 2 ? 'suv' : i === 3 && r < 0.16 && cars.filter(c => c.kind === 'bus').length < 2 ? 'bus' : r < 0.56 ? 'sedan' : r < 0.84 ? 'suv' : 'van', move = i < 3 ? 'left' : i === 3 ? 'ahead' : 'right', j = move !== 'left' ? 3 : k === 0 && i === 1 ? (tag ? want : 1) : i === 1 ? (roll() < 0.6 ? 1 : 2) : 3;
+    cars.push({ k, i, j, move, kind, body: body(kind), tag, size: KINDS[kind], tint: tag === 1 ? GOLD : tag === 2 ? BLUE : kind === 'bus' ? COATS[1] : COATS[Math.floor(roll() * COATS.length)], path: move === 'left' ? left(k, i, j) : move === 'ahead' ? ahead(k) : right(k), exit: (k + (move === 'left' ? 1 : move === 'ahead' ? 2 : 3)) % 4, s: kind === 'bus' ? 8 : 14, v: 8.5, brake: 0 });
+  }
+  function push(c, dt) {
+    const here = c.path.length - c.s, reach = c.size / 2; let free = 1e3, vlead = 0;
+    if (c.s < stop + 0.4 - (reach - 2.35) && !(green(c.k, c.move) && !busy && (c.tag !== 1 || c.go))) { free = stop - (reach - 2.35) - c.s + 0.9; if (free < 0.05) free = 0.05; }
+    for (const o of cars) { if (o === c) continue; let d = 1e9; if (o.k === c.k && o.i === c.i && o.s > c.s && (c.s < stop + 6 || o.j === c.j)) d = o.s - c.s; else if (o.exit === c.exit && o.j === c.j && (c.s > stop || o.k === c.k)) { const m = here - (o.path.length - o.s); if (m > 0 && o.s > stop + 1.5) d = m; } d -= (o.size + c.size) / 2; if (d < free) { free = Math.max(0.05, d); vlead = o.v; } }
+    if (c.s > stop - 6 && c.x !== undefined) for (const p of people) if (p.cross && p.going) { const dx = p.wx - c.x, dz = p.wz - c.z, u = dx * c.c - dz * c.n - reach - 0.9, v = Math.abs(dx * c.n + dz * c.c); if (u > -1 && u < 9 && v < 2.1 && u < free) { free = Math.max(0.05, u); vlead = 0; } }   // give way
+    const bend = Math.max(c.path.bend(c.s + 1), c.path.bend(c.s + 5)), v0 = Math.min(11, Math.sqrt(3.6 / Math.max(bend, 0.012))), dv = c.v - vlead, wish = 1.5 + Math.max(0, c.v * 0.75 + (c.v * dv) / 5.2), a = Math.max(-7, 3.0 * (1 - (c.v / v0) ** 4 - (wish / free) ** 2));
+    c.v = Math.max(0, c.v + a * dt); c.s += c.v * dt; c.brake += ((a < -0.8 || c.v < 0.25 ? 1 : 0) - c.brake) * Math.min(1, dt * 9);
+  }
+
+  /* ---- people: three per crossing, the rest stroll along the pavements ---- */
+  for (let k = 0; k < 4; k++) for (let n = 0; n < 4; n++) people.push({ k, cross: true, side: n % 2, u: WAITS[n][0], ends: WAITS[n].slice(1), x: WAITS[n][1 + n % 2], rest: roll() * 2, speed: 2.6 + roll() * 0.5, tint: TINTS[Math.floor(roll() * TINTS.length)], step: roll() * 9 });
+  const paths = PATHS.map(p => p.slice()); for (let n = 0; n < 14; n++) { const k = n % 4, b = roll() < 0.5, [off, from, to] = paths[k * 2 + (b ? 0 : 1)].shift(); people.push({ k, along: b, off, from, to, at: from + roll() * (to - from), way: roll() < 0.5 ? 1 : -1, speed: 1 + roll() * 0.5, tint: TINTS[Math.floor(roll() * TINTS.length)], step: roll() * 9 }); }
+  function walk(p, dt) {
+    if (p.cross) {
+      const free = phase === (p.k % 2 ? 1 : 3) && clock > 0.7 && clock < 2.6 && !hurry && !busy && !cars.some(c => c.v > 1 && Math.hypot(c.x - p.wx, c.z - p.wz) < 11), goal = p.ends[1 - p.side], waiting = p.rest > 0 || (!p.going && !free);
+      p.still = waiting; if (p.rest > 0) p.rest -= dt; else if (p.going || free) { p.going = true; const d = goal - p.x, m = p.speed * 1.25 * dt; if (Math.abs(d) <= m) { p.x = goal; p.side = 1 - p.side; p.going = false; p.rest = 1 + roll() * 5; } else p.x += Math.sign(d) * m; p.step += dt * 11; p.face = Math.sign(d) || p.face; }
+      const [x, z] = rotate(p.k, [p.x, p.u]); p.wx = x; p.wz = z; const up = p.x > 14 || p.x < -10.7 ? CURB : 0; return [x, up, z, turn(p.k) + ((p.face ?? 1) > 0 ? 0 : Math.PI)];
+    }
+    p.at += p.way * p.speed * dt; if (p.at > p.to) p.way = -1; if (p.at < p.from) p.way = 1; p.step += dt * 7;
+    const q = p.along ? [-10.7 - p.off, 14 + 1.5 + p.at] : [-10.7 - 1.5 - p.at, 14 + p.off], [x, z] = rotate(p.k, q); return [x, CURB, z, turn(p.k) + (p.along ? (p.way > 0 ? -Math.PI / 2 : Math.PI / 2) : (p.way > 0 ? Math.PI : 0))];
+  }
+
+  const out = { sedan: [], mini: [], suv: [], van: [], truck: [], bus: [], ego: [], man: [] };
+  const api = {
+    cars, signals, out, get phase() { return phase; }, get clock() { return clock; }, get want() { return want; }, set hold(v) { hold = v; }, set hurry(v) { hurry = v; }, /** All lights stay red once the current turn is over. */ set quiet(v) { quiet = v; }, /** Our car is on its way and no other of its kind comes. */ set away(v) { away = v; }, /** Let the left turns go next. */ cue() { cue = true; },
+    get ego() { return cars.find(c => c.tag === 1); }, get mate() { return cars.find(c => c.tag === 2); },
+    /** Where the car beside us is heading: 0 there is none, 1 the first exit lane, 2 the middle one. */
+    set want(w) { if (w === want) return; want = w; const m = cars.find(c => c.tag === 2); if (m && m.s < stop + 1) { if (!w) { cars.splice(cars.indexOf(m), 1); for (const c of cars.slice()) if (c.k === 0 && c.i === 1 && c.s < stop + 1) cars.splice(cars.indexOf(c), 1); } else { m.j = w; m.path = left(0, 1, w); } } },
+    /** Our car stands at its line; with `alone` there is nobody else on the road. */
+    seat(alone) {
+      if (alone) { cars.length = 0; phase = 1; clock = 2.2; gap.fill(0.6); quiet = hurry = cue = false; } else for (let n = cars.length - 1; n >= 0; n--) { const c = cars[n]; if (c.tag === 1 || c.tag === 3 || (c.k === 0 && c.i === 2 && c.s < stop + 6)) cars.splice(n, 1); }
+      cars.push({ k: 0, i: 2, j: 3, move: 'left', kind: 'ego', body: 'ego', tag: 1, size: KINDS.ego, tint: GOLD, path: left(0, 2, 3), exit: 1, s: stop, v: 0, brake: 1 }); if (phase === 0) { phase = 1; clock = PLAN[1][0]; } this.step(1e-4);
+    },
+    /** Whether our car is standing at the line, waiting for its light. */
+    get waiting() { const e = this.ego; return !!e && e.s > stop - 1.2 && e.s < stop + 0.6 && e.v < 0.3; },
+    get open() { return green(0, 'left', 3.4); },
+    /** Every light is red and there is nobody in the middle except our car. */
+    get clear() { const [g, r] = PLAN[phase]; return clock >= g + r && !people.some(p => p.going) && !cars.some(c => !c.led && c.s > stop + 1.5 && c.path.length - c.s > FAR - 22); },
+    /** Our car takes this road. With `s` and `v` the film says how far it has come and how fast it is, and the others go by that. */
+    drive(road, j = 3, s, v) { const e = this.ego; if (!e) return; if (!e.go) { e.path = road; e.j = j; e.go = true; } if (s !== undefined) { e.led = true; e.s = s; e.v = v; } },
+    leave() { const n = cars.findIndex(c => c.led); if (n >= 0) cars.splice(n, 1); },
+    step(dt) {
+      clock += dt; const [g, r] = PLAN[phase]; if ((hurry || cue || quiet) && phase && clock > 3.6 && clock < g - LATE) clock = g - LATE; if (clock > g + r && quiet) clock = g + r; else if (clock > g + r) { clock = 0; if (phase) other = phase; phase = phase && !hold && (hurry || cue || phase === 3) ? 0 : (other % 3) + 1; cue = false; }
+      for (let k = 0; k < 4; k++) { signals[k] = state(k, 'left'); signals[4 + k] = state(k, 'ahead'); signals[8 + k] = phase === (k % 2 ? 1 : 3) && clock < PLAN[phase][0] - 1.5 ? 2 : 0; }
+      for (let n = 0; n < 16; n++) { gap[n] -= dt; if (gap[n] < 0) { gap[n] = 0.5 + roll() * 1.6; arrive(n >> 2, (n & 3) + 1); } }
+      busy = cars.some(c => own(c) !== phase && c.s > stop + 1.5 && c.path.length - c.s > FAR - 22);
+      for (const c of cars) { if (!c.led) push(c, dt); if (c.tag === 1 && c.s > stop + 20 && !c.led) c.tag = 3; if (c.tag === 2 && c.s > stop + 20) c.tag = 0; } for (let n = cars.length - 1; n >= 0; n--) if (cars[n].s > cars[n].path.length - 6) cars.splice(n, 1);
+      for (const k in out) out[k].length = 0;
+      for (const c of cars) { const [x, z, cs, sn] = c.path.pose(c.s, c.kind === 'bus' ? 3 : 1.35); c.x = x; c.z = z; c.c = cs; c.n = sn; const grown = Math.min(1, (HALF - Math.max(Math.abs(x), Math.abs(z))) / (c.size / 2 + 0.1)); if (grown > 0.02) out[c.body].push(x, 0, z, grown, cs, sn, c.brake, 0, ...c.tint, c.tag); }
+      for (const p of people) { const [x, y, z, a] = walk(p, dt); out.man.push(x, y + (p.still ? 0 : Math.abs(Math.sin(p.step)) * 0.05), z, 1, Math.cos(a), Math.sin(a), 0, 0, ...p.tint, 0); }
+    },
+  };
+  return api;
+}

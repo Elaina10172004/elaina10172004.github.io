@@ -1,0 +1,266 @@
+// Ties everything together: which page is open, what is on the stage at any moment, whose sky it is, the time of day, and what the broom is doing.
+import { createClock } from './clock.js';
+import { createSky } from './sky.js';
+import { createCast } from './cast.js';
+import { createFlight, LEAP } from './flight.js';
+import { createPortrait } from './portrait.js';
+import { createPages } from './pages.js';
+import { createBar } from './bar.js';
+import { createStars } from './stars.js';
+import { createDust } from './dust.js';
+import { AT, CUES, FILMS, reel, looks } from './cues.js';
+import { watchPulls } from './prs.js';
+import { tone } from './palette.js';
+import { frame as breath, SHEET, MODEL } from './gl.js';
+
+const root = document.documentElement, $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const unit = t => Math.min(1, Math.max(0, t)), mix = (a, b, t) => a + (b - a) * t, soft = t => { t = unit(t); return t * t * (3 - 2 * t); }, span = (a, b, t) => soft((t - a) / (b - a));
+const keep = (box, key, value) => { try { if (value === undefined) return window[box].getItem(key); window[box].setItem(key, value); } catch { /* private mode */ } return null; };
+
+const stage = $('#stage'), heroEl = $('#top'), about = $('#about'), paper = $('#portrait'), road = $('#drive'), lot = $('#junction'), night = $('#stars'), made = $('#made'), foot = $('#contact'), nightFoot = $('#stars .foot'), heroFoot = $('.hero .foot'), heading = $('#about h2'), headline = document.createRange(), closing = $('.close'), knobs = $('.knobs'), ruler = document.createRange(), ends = e => Math.max(...[...e.children].map(c => { ruler.selectNodeContents(c); return ruler.getBoundingClientRect().right; })), barEl = $('#tape');
+const cell = Math.min(innerWidth, innerHeight) < 600 ? 2.5 : 3;
+const time = createClock({ root, dial: $('#dial'), hold: $('#hold'), readout: $('#hour'), bar: $('meta[name="theme-color"]') });
+const sky = root.classList.contains('flat') ? null : createSky($('#sky'), { pixel: cell }), rich = !!sky; if (!rich) root.classList.add('flat');      // without WebGL the scenes stand below each other as pictures
+if (rich && !still) { paper.getContext('webgl2', SHEET); const g = lot.getContext('webgl2', MODEL); if (g) for (const n of ['KHR_parallel_shader_compile', 'EXT_color_buffer_float', 'EXT_texture_filter_anisotropic']) g.getExtension(n); }      // asked for later, they would hold the first page up
+const dust = createDust($('#dust'), cell); let flight = null;
+
+/* ---- the pages ---- */
+const NAMES = ['top', 'about', 'drive', 'plan', 'map', 'stars', 'made', 'contact'];
+let drive = null, asked = false, cutting = 0;
+const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i > 4 || !!drive?.baked || plain());
+/** Go somewhere else behind a curtain of paper. */
+const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
+const pages = createPages({ stage, films: FILMS, below: [made, foot], still, ready, busy: e => stars.busy || !!e.target.closest?.('#dial'), cut }), bar = createBar(barEl, pages);
+const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
+const SWEEPS = [[0.62, 0.46, 0.86], [0.98, 0.66, 0.55], [1, 0.80, 0.50], [0.78, 0.55, 0.80], [0.42, 0.34, 0.62], [0.35, 0.28, 0.56]];
+
+/* ---- state ---- */
+let clock = 0, portrait = null, spots = {}, lift = null, skyAt = -1, skyKey = '', roadTime = 52, shot = null, filmAt = -1, stale = true, told = '', scene = '', hourOf = 0, stops = null, shown = null, width = 0, height = 0, moving = 0, before = -1, pace = 16, kept = -1;
+let look = { x: 0, y: 0, tx: 0, ty: 0 }, mouse = null, led = 0, hold = null, ring = null, freeze = 0;
+const wakes = new Float32Array(24);
+
+const stars = createStars({ canvas: $('#figure'), field: $('#field'), title: $('#title'), say: $('#verdict'), picks: $('#picks'), solve: $('#answer'), dust, still: still || !rich, cell, onLit: (x, y) => { ring = { x, y, t: 0 }; freeze = 1.1; } });
+watchPulls($('#prs'), 'Elaina10172004');
+
+/* ---- type: ask Google only for the Han characters the headings use ---- */
+{
+  const han = [...new Set([...$$('.serif [lang="zh"], h1').map(e => e.textContent), stars.names].join(''))].filter(c => /[^\x00-\xff]/.test(c)).sort().join('');
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@900&display=swap&text=' + encodeURIComponent(han) }));
+}
+
+/* ---- layout, measured only when it changes ---- */
+headline.selectNodeContents(heading);
+function survey() {
+  const H = stage.clientHeight, W = innerWidth, top = e => e.getBoundingClientRect().top + scrollY; if (rich) { pages.measure(); bar.measure(); } const box = paper.getBoundingClientRect(), base = stage.getBoundingClientRect();
+  const fc = getComputedStyle(heroFoot), hidden = parseFloat(fc.bottom) || 0, up = H > W && W <= 900, seen = H - hidden;                       // `hidden`: what a phone's toolbar may cover at the bottom
+  root.classList.toggle('short', up && W <= 640 && seen < 720); root.classList.toggle('tiny', up && W <= 640 && seen < 600);
+  if (up) { const art = `${Math.round(Math.max(130, Math.min(W, H * 0.5, seen - barEl.offsetHeight - 30 - about.querySelector('.words').offsetHeight)))}px`; if (about.style.getPropertyValue('--art') !== art) { about.style.setProperty('--art', art); portrait?.resize(); } } else about.style.removeProperty('--art');
+  const hb = heading.getBoundingClientRect(), kb = knobs.getBoundingClientRect(); spots = { H, W, line: [hb.left - 10, hb.top - base.top + hb.height * 0.62, headline.getBoundingClientRect().width * 0.9],
+    seen, lip: (heroFoot.offsetHeight + hidden) / H, rim: (nightFoot.offsetHeight + hidden) / H, low: seen - heroFoot.offsetHeight, side: parseFloat(fc.paddingLeft), made: top(made), foot: top(foot), footH: foot.offsetHeight, fine: foot.offsetHeight - foot.querySelector('.fine').offsetTop, words: { top: closing.offsetTop, bottom: closing.offsetTop + closing.offsetHeight, right: ends(closing) }, said: ends(heroFoot.querySelector('.who')), knobs: { left: kb.left, bottom: kb.bottom - base.top }, art: { x: box.left - base.left, y: box.top - base.top, w: box.width } }; flight?.resize(W, H, spots.low, spots.side, spots.said);
+}
+function resize() {
+  const w = innerWidth, h = stage.clientHeight; if (w !== width || h !== height) { width = w; height = h; sky?.resize(w, h); dust.resize(w, h); portrait?.resize(); survey(); fitStars(); fitDrive(); skyAt = -1; stale = true; stops = null; }
+  else survey();
+}
+function fitStars() {
+  const w = night.clientWidth, h = night.clientHeight, tall = h > w, top = tall ? h * 0.07 : h * 0.08, floor = Math.min(tall ? h * 0.47 : h * 0.585, (spots.seen ?? h) - nightFoot.offsetHeight - 20) - 34, wide = Math.min(w * (tall ? 0.84 : 0.7), 1100);
+  stars.resize(w, h, { x: (w - wide) / 2, y: top, w: wide, h: Math.max(90, floor - top) });
+}
+function fitDrive() {
+  if (!drive) return; stale = true; const w = lot.clientWidth, h = lot.clientHeight, tall = h > w && innerWidth <= 900, beats = road.querySelector('.beats'), need = Math.max(...$$('#drive .beat').map(e => e.offsetHeight)), low = barEl.offsetHeight + h - (spots.seen ?? h);
+  const share = tall ? Math.min(0.69, Math.max(0.28, 1 - (need + low + 18) / h)) : 1; road.style.setProperty('--share', (share + 0.015).toFixed(4));
+  const last = beats.lastElementChild, top = beats.getBoundingClientRect().top, end = Math.max(...[...last.children].map(e => e.getBoundingClientRect().bottom)) - top;      // how far down the words over the city reach: it is darker behind them
+  const range = document.createRange(), reach = tall ? 0 : Math.max(...$$('#drive .beat').slice(0, 2).flatMap(e => [...e.children]).map(e => { range.selectNodeContents(e); return range.getBoundingClientRect().right; })) / w;
+  drive.resize(w, h, { share, reach, right: tall ? 0 : (beats.offsetLeft + beats.offsetWidth) / w + 0.055, words: [(beats.offsetLeft + last.offsetWidth) / w, (beats.offsetTop + end) / h] });
+}
+/* the drive is fetched and built on the side as soon as the name is written, or when somebody turns the first page */
+function callDrive() {
+  if (asked || !rich) return; asked = true;
+  import('./drive/index.js').then(m => m.createDrive(lot, { still })).then(async d => { if (!d) throw 0; drive = d; fitDrive(); if (still) return; while (!d.baked) await breath(); await d.rehearse(() => !road.classList.contains('on'), lull); }).catch(() => { road.classList.add('plain'); });
+}
+
+/* ---- language ---- */
+function setLanguage(lang) {
+  root.dataset.lang = lang; root.lang = lang === 'en' ? 'en' : 'zh-CN'; document.title = lang === 'en' ? 'Shaofeng Qin' : '秦绍峰 Shaofeng Qin'; if (flight) flight.lang = lang; stale = true;
+  requestAnimationFrame(() => { survey(); fitStars(); fitDrive(); });
+}
+$('#tongue').addEventListener('click', () => { const lang = root.dataset.lang === 'en' ? 'zh' : 'en'; setLanguage(lang); keep('localStorage', 'lang', lang); });
+
+/* ---- a lull ----
+   The first time the card draws with one of the large programs of the drive it is busy for a tenth of a second. So the wind drops on the first page: everything
+   slows down, stands still while that is done, and goes on again. Whoever touches the page comes first. */
+let wind = 1, hushed = false, touched = -1e9;
+for (const n of ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'touchmove', 'keydown']) addEventListener(n, () => { touched = performance.now(); hushed = false; }, { passive: true, capture: true });
+const lull = {
+  /** Resolves as soon as no film runs. */
+  async rest() { while (!resting()) await breath(); },
+  /** Resolves once everything stands still; if a hand never keeps still, after some seconds in any case. */
+  async fall() { for (let idle = 0, t = performance.now(); !(hushed && wind === 0) && idle < 9000 && !road.classList.contains('on');) { await breath(); const now = performance.now(); if (!resting()) { hushed = false; idle = 0; } else { idle += now - t; if (now - touched > 700) hushed = true; } t = now; } },
+  rise() { hushed = false; },
+};
+/** The first or the second page is on, and what it had to show is over. The drive itself does not wait for anything. */
+const resting = () => road.classList.contains('on') || ((scene === 'top' ? !flight?.writing : scene === 'about') && pages.resting && scrollY < 1);
+/** How fast time passes just now, 0 to 1. */
+const breeze = dt => { wind = unit(wind + (hushed ? -dt / 0.45 : dt / (performance.now() - touched < 600 ? 0.12 : 0.55))); return soft(wind); };
+
+/* ---- links inside the page ---- */
+function visit(id) {
+  if (!rich) { const e = document.getElementById(id === 'plan' || id === 'map' ? 'drive' : id); if (e) e.scrollIntoView({ behavior: still ? 'instant' : 'smooth' }); return !!e; }
+  const i = NAMES.indexOf(id); if (i < 0) return false; pages.go(i); if (pages.awaited > 1) callDrive(); return true;
+}
+addEventListener('click', e => {
+  const a = e.target.closest?.('a[href^="#"]'); if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return; const id = a.hash.slice(1); if (!visit(id)) return; e.preventDefault(); history.replaceState(null, '', id === 'top' ? location.pathname + location.search : a.hash);
+  const to = document.getElementById(id === 'plan' || id === 'map' ? 'drive' : id); if (to && !a.closest('#tape')) { to.tabIndex = -1; requestAnimationFrame(() => to.focus({ preventScroll: true })); }
+});
+
+/* ---- the pointer leads her; holding the sky down makes the day run ---- */
+addEventListener('pointermove', e => {
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 12 && e.pointerType === 'touch') hold = null;
+  if (e.pointerType === 'touch') return; const far = !mouse || Math.hypot(e.clientX - mouse.x, e.clientY - mouse.y) > 1.5; mouse = { x: e.clientX, y: e.clientY }; if (e.target.closest?.('#tape, .knobs, .who, .close, .fine')) led = 0; else if (far) led = 2.6;
+  look.tx = e.clientX / innerWidth - 0.5; look.ty = 0.5 - e.clientY / innerHeight;
+}, { passive: true });
+root.addEventListener('pointerleave', () => { mouse = null; led = 0; });
+for (const el of [heroEl, foot]) {
+  el.addEventListener('pointerdown', e => { if (e.button || !rich || e.target.closest('a, button, input, .foot, .close, .fine, .knobs')) return; hold = { x: e.clientX, y: e.clientY, t: 0, touch: e.pointerType === 'touch' }; if (hold.touch) { mouse = { x: e.clientX, y: e.clientY }; led = 4.5; } });
+  el.addEventListener('contextmenu', e => { if (hold?.touch) e.preventDefault(); });
+}
+const release = () => { if (hold && hold.t > 0.32 && !still) { ring = { x: hold.x, y: hold.y, t: 0 }; dust.puff(hold.x, hold.y, { n: 70, speed: 360 }); } hold = null; };
+addEventListener('pointerup', release); addEventListener('pointercancel', () => { hold = null; }); addEventListener('blur', () => { hold = null; });
+
+/** Sky for a picture that is `off` heights below its place (or above it, if negative). */
+const open = (off, lip) => ({ ...look, shift: lift - off * 0.84, edge: [lip - off - 0.085, 0.19, off > 0 ? 1.1 - off * 1.1 : 9, 0.1] });
+const show = (el, on) => { if (el.classList.contains('on') !== on) { el.classList.toggle('on', on); el.inert = !on; } };
+/** Her place on the last page, clear of the words: to the right of them; above them on a phone, below them on an upright tablet. From where she sits she reaches 690 units up, 430 down and 770 to the left. `keep`: how far to the left, up and down she may go from there. */
+function place(top) {
+  const { W, H, words, footH, fine } = spots, to = top + words.bottom, low = top + footH - fine, flip = -1;
+  if (W > H || W > 900) { const s = Math.min(0.42 * Math.min(W / 1600, H / 900), 0.5); return { x: Math.min(W - 500 * s, Math.max(W * 0.73, words.right + 20 + 800 * s)), y: Math.max(top + H * 0.42, 700 * s), s, flip, keep: [words.right + 20 + 720 * s, -1e9, low - 430 * s] }; }
+  if (W > 640) { const s = Math.min((W * 0.62) / 1420, ((low - to) * 0.9) / 1120); return { x: W * 0.62, y: (to + low) / 2 + 130 * s, s, flip, keep: [-1e9, to + 640 * s, low - 430 * s] }; }
+  const s = Math.min((W * 0.5) / 1420, (words.top - 8) / 1180); return { x: W * 0.62, y: top + Math.max(H * 0.115, 710 * s + 2), s, flip, keep: [-1e9, -1e9, top + words.top - 440 * s] };
+}
+/** Where she flies when the pointer leads her there; as soon as it goes to the words she is not led any more. */
+function beside(p, { keep: [left, up, down] }, top) {
+  const { words, footH, fine } = spots; if (mouse.y > top + footH - fine - 24 || (mouse.y > top + words.top - 40 && mouse.y < top + words.bottom + 40 && mouse.x < words.right + 60)) return null;
+  return { x: Math.max(p.x, left), y: Math.min(Math.max(p.y, up), down) };
+}
+/** The hour a scene belongs to; the sky runs there while she comes in. */
+const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hour) time.travel(h, 2.2); else if (h && time.hour > 4.6 && time.hour < 20.9) time.travel(h, CUES.night[1] - CUES.night[0]); };
+
+/* ---- one step of everything that is in view ---- */
+function tick(dt, now) {
+  const { H, W } = spots; pages.tick(dt); clock += dt; led -= dt; const air = pages.paused ? 0 : dt, film = pages.time, T = reel(film), past = Math.max(0, scrollY), frozen = looks(film) && !still;
+  moving = T !== before ? 0.12 : moving - dt; before = T; const runs = moving > 0;
+  look.x += (look.tx - look.x) * (1 - Math.exp(-dt * 3)); look.y += (look.ty - look.y) * (1 - Math.exp(-dt * 3));
+  const L = T, a = T - AT.draw, t = T - AT.zero, N = T - AT.map;                                  // seconds into the leap, the portrait, the drive, the nightfall
+
+  /* who is on the stage */
+  const inFilm = past < H, group = T <= 0 ? 'top' : L < LEAP.end ? 'leap' : T <= AT.sweep ? 'about' : N <= 0 ? 'drive' : 'stars', city = group === 'drive' && t > CUES.night[0];
+  if (group !== scene) { const was = scene; scene = group; if (group !== 'top') callDrive(); if (was) bar.wake(2); } travelTo(group === 'drive' ? (city ? 21.6 : CUES.hour) : group === 'stars' ? 21.6 : 0);
+  const covers = t >= 2.58 && !!shot, inAbout = inFilm && L > LEAP.said - 0.3 && t < (covers ? 2.62 : 3.4) && N <= 0, inDrive = inFilm && t >= 0 && N < 2.5, inStars = inFilm && N > 0;
+  show(heroEl, inFilm && L < 0.62); show(about, inAbout); show(road, inDrive); show(night, inStars);
+  if (heroEl.classList.contains('on')) heroEl.style.opacity = (1 - span(0.05, 0.55, L)).toFixed(3); if (inStars && !still) nightFoot.style.opacity = span(1.7, 2.7, N).toFixed(3);
+  const said = !inAbout ? '0' : a < 0.5 ? '1' : a < 1.9 ? '2' : '3'; if (about.dataset.said !== said) about.dataset.said = said;
+  if (inAbout) paper.style.opacity = still ? '' : span(3.6, 4.4, L).toFixed(3);
+
+  /* what passes by itself; at night it stays night until the reader has left */
+  const live = still || (t >= CUES.live && (!pages.paused || runs)), standing = inDrive && !still && (frozen || (t > 2.5 && t < CUES.live)), late = (city || group === 'stars') && time.hour > 2.6 && time.hour < 4.6; time.rest = standing || freeze > 0 || late || pages.paused || (group === 'drive' && !city); freeze -= dt;      // the picture of the street keeps the light it was painted in
+  if (hold) { hold.t += dt; if (hold.t > 0.32) { time.spin = 7; led = 2; } } else time.spin = 0;
+  const turning = time.tick(dt), rise = H > W ? 0.13 : 0; lift = lift === null || still ? rise : lift + (rise - lift) * (1 - Math.exp(-dt * 1.6));
+  if (ring) { ring.t += dt; if (ring.t > 1.9) ring = null; } const wave = ring ? { r: ring.t * H * 1.05 + 20, w: Math.min(1, ring.t * 9) * (1 - unit((ring.t - 0.7) / 1.2)) } : null;
+  const steer = led > 0 && mouse && !still ? { x: mouse.x, y: Math.max(mouse.y + 24, 570 * (flight?.rest.s ?? 0)) } : null; if (steer && hold?.t > 0.32) { const q = clock * 7.5, r = 84 + 16 * Math.sin(clock * 3); steer.x += Math.cos(q) * r; steer.y += Math.sin(q) * r; }
+
+  /* the portrait */
+  const art = { x: spots.art.x, y: spots.art.y - past, w: spots.art.w }, size = 0.225 * Math.min(1.15, H / 900) * (H > W ? 0.72 : 1);
+  let s = 0, busy = false; if (portrait) { let i = 1; while (i < 3 && a > DRAWN[i][0]) i++; const [p, q] = [DRAWN[i - 1], DRAWN[i]]; s = mix(p[1], q[1], unit((a - p[0]) / (q[0] - p[0]))); busy = a > 0 && T < AT.sweep; }
+  if (portrait && inAbout) {
+    if (!still) portrait.setLens(mouse ? mouse.x - art.x : 0, mouse ? mouse.y - art.y : 0, !!mouse && s === 1 && t < -0.5 && mouse.x > art.x && mouse.x < art.x + art.w && mouse.y > art.y && mouse.y < art.y + art.w);
+    portrait.update(s, dt, true, !busy || !runs);
+  }
+  const nib = () => { const p = portrait ? portrait.tip() : { x: art.w * 0.4, y: art.w * 0.3 }; return { x: art.x + p.x, y: art.y + p.y }; };
+
+  /* she and her broom */
+  let owner = null;
+  if (flight && !still) {
+    const surface = { x: flight.rest.x - W * (H > W ? 0.02 : 0.045), y: H * (0.735 - (H > W ? 0.02 : 0)) - lift * H * 0.4, s: flight.rest.s * 0.42 };
+    if (past > 0 && past < H) flight.none();
+    if (group === 'top' && past === 0) { flight.hero(dt, air, flight.writing || !steer || (mouse.y < spots.knobs.bottom + 40 && mouse.x > spots.knobs.left - 60) ? null : steer); owner = flight.me; }
+    else if (group === 'leap') { const g = nib(), hit = flight.leap(L, dt, air, { ...g, s: size, a: -0.95 }, surface, spots.line); owner = L < LEAP.land + 0.6 ? flight.me : null; if (hit.hit) { ring = { x: hit.x, y: hit.y, t: 0 }; const hue = (c, k) => `rgb(${[0, 1, 2].map(i => Math.round(255 * mix(tone.ground[i], c[i], k))).join()})`, shades = [hue([1, 1, 1], 0.6), hue([1, 0.86, 0.80], 0.5), hue([0.96, 0.93, 1], 0.5), hue(tone.sky, 0.36), hue([0.86, 0.52, 0.62], 0.36), hue(tone.sky, 0.55)]; for (let i = 0; i < 34; i++) { const q = -Math.PI * (0.08 + 0.84 * Math.random()), v = H * (0.16 + 0.62 * Math.random() ** 1.6), warm = i % 3; dust.ball(hit.x + Math.cos(q) * 30, hit.y + 26 - Math.random() * 14, { vx: Math.cos(q) * v * 0.8, vy: Math.sin(q) * v, r: 3 + Math.random() * 8 * (H / 900), life: 0.8 + Math.random() * 0.7, light: shades[warm], shade: shades[3 + warm], fall: H * 0.95, drag: 1.1 }); } dust.puff(hit.x, hit.y - 10, { n: 40, speed: 300 }); } }
+    else if (group === 'about' && past === 0) {
+      const k = s < 0.2 ? 0 : s < 0.546 ? 1 : 2, tint = k < 2 ? INKS[k] : PAINTS[Math.floor(s * 34) % PAINTS.length], idle = { x: art.x + art.w * (H > W ? 0.03 : -0.02), y: art.y + art.w * (H > W ? 0.94 : 0.84) + Math.sin(clock * 1.1) * 5 };
+      flight.pen(dt, air, busy ? { ...nib(), s: size * (k === 2 ? 1.12 : k ? 0.94 : 0.82), a: -0.95, busy: true, tint, amount: k ? 0.95 : 0.55 } : { ...idle, s: size, a: -1.12 + Math.sin(clock * 0.8) * 0.03, busy: false, tint: PAINTS[1], amount: 0.8, stiff: 4 });
+      if (busy && runs && Math.random() < dt * 14) dust.add(flight.broom.x, flight.broom.y, { vx: (Math.random() - 0.5) * 70, vy: -30 - Math.random() * 60, life: 0.5, size: 0, color: `rgb(${tint.map(v => Math.round(v * 255)).join()})` });
+    } else if (group === 'drive' && drive?.baked && drive.painting && t < 5.1) {
+      const b = drive.brush(t), big = (H * 0.236 * 0.86) / 372;
+      if (t < 2.56) { const i = Math.min(5, Math.max(0, Math.floor(t / 0.42))), early = t < 0; flight.brush(dt, air, { x: early ? mix(-W * 0.06, b.x, span(-0.12, 0, t)) : b.x, y: b.y + (early ? -30 * (1 - unit((t + 0.55) / 0.5)) : 0), s: big, a: b.dir * mix(0.52, -0.52, (i + 0.5) / 6), flip: b.dir, bend: -0.5 * b.dir, tint: SWEEPS[i], amount: 0.95 }, t < 0.02 ? 0 : 1); }
+      else if (t < 2.6 || frozen) flight.none();
+      else if (b.line > -W * 0.1 && b.line < W * 1.16) { const tall = (H * 0.86) / 2152; flight.brush(dt, air, { x: b.line - 6, y: H * 0.93 + Math.sin(t * 21) * 5, s: tall, a: -1.50 + Math.sin(t * 9) * 0.03, flip: 1, bend: 0.35, tint: [1, 0.86, 0.42], amount: 0.7 }); } else flight.none();
+    } else if (past < H) flight.none();
+  }
+
+  if (inAbout && flight && !still) { const cut = L < LEAP.end - 0.6 ? unit((flight.broom.x + 20 - spots.line[0]) / (spots.line[2] / 0.9 + 20)) : 1; heading.style.clipPath = cut >= 1 ? '' : `inset(-20% ${((1 - cut) * 100).toFixed(1)}% -20% -4%)`; }      // the broom brushes the heading onto the page
+
+  /* the drive */
+  if (inDrive) {
+    const beat = t >= 11.1 && t <= 12.45 ? '0' : t >= 12.55 && t <= 16.44 ? '1' : t >= CUES.seek[0] - 1 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
+    if (frozen && drive?.rush()) stale = true;                                                // the painting stands still: time for what had to be put off
+    if (drive && (live || stale || turning || t !== filmAt || !shot)) {
+      if (live) roadTime += air; const r = drive.frame({ dt: live ? (pages.paused ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live, hour: time.hour, look, dusk: Math.max(0, N) });
+      if (r) { shot = r; stale = false; filmAt = t; }
+    }
+    const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.stage; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
+  } else if (drive && !drive.baked && (!flight?.writing || pages.awaited > 1)) drive.warm();
+  const veil = plain() ? span(2.2, 3.4, t) * (1 - span(0.3, 1.4, N)) : 1 - span(1.7, 2.4, N); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
+
+  /* the stars: lights of the city rise into the sky */
+  if (inStars) { if (T >= AT.stars - 1e-3 || still) stars.enter(); else { if (!stops && drive) stops = drive.stops(); stars.rise(stops ?? [], unit((N - 0.1) / 2.5)); } stars.tick(dt); } else if (N <= 0) { stars.leave(); stops = null; }
+
+  /* one sky for everybody */
+  const footTop = spots.foot - past, inFoot = footTop < H, whose = inFoot && (!inFilm || footTop < H * 0.5) ? 'foot' : !inFilm ? '' : group === 'top' || group === 'leap' ? 'hero' : covers && N <= 0 ? 'drive' : inStars ? 'stars' : 'about';
+  const berth = place(footTop);
+  if (flight && !still) {
+    const me = owner ?? (whose === 'foot' ? flight.me : null), aspect = W / H; flight.wakes.forEach((q, i) => { wakes.set([(q.x / W - 0.5) * aspect, 0.5 - q.y / H, (0.105 + i * 0.012) * (H > W ? 0.8 : 1), me ? q.w : 0], i * 4); });
+    if (whose === 'foot' || (!inFilm && footTop < H * 1.05)) flight.home(dt, air, berth, whose === 'foot' && steer ? beside(steer, berth, footTop) : null); else if (past >= H) flight.none();
+  }
+  if (sky?.ready && whose && !(whose === 'drive' && shot.full)) {
+    const sink = 1.07 * span(...LEAP.sink, L), off = past / H; let v = null, at = clock + 40;
+    if (whose === 'hero') v = open(-sink, spots.lip); else if (whose === 'about') v = open(-1.07, spots.lip); else if (whose === 'stars') v = open(past > 0 ? -off : span(0.2, 2.6, N) - 1, spots.rim);
+    else if (whose === 'foot') v = { ...look, shift: Math.min(0, -(footTop / H) * 0.42), edge: [(H - footTop - spots.footH + spots.fine) / H - 0.05, 0.15, 1 - footTop / H, 0.13] };
+    else { v = { ...shot.sky, shift: shot.sky.shift + off, edge: shot.sky.edge.map((q, i) => (i % 2 ? q : q + off)) }; at = roadTime; }
+    if (whose === 'hero' || whose === 'foot' || whose === 'stars') { const shifted = v.shift; if (wave) v.ring = [(ring.x / W - 0.5) * (W / H), 0.5 - ring.y / H - shifted, wave.r / H, wave.w]; if (whose !== 'stars') { v.wake = wakes.slice(); for (let i = 0; i < 6; i++) v.wake[i * 4 + 1] -= shifted; } }
+    const key = `${whose}${v.shift.toFixed(4)}${v.edge[0].toFixed(4)}${whose === 'drive' ? t.toFixed(3) : ''}`, asleep = whose === 'about' ? !turning : (standing || (pages.paused && !runs)) && whose === 'drive' && !turning, due = key !== skyKey || (still ? turning : now - skyAt > (pace > 21 ? 40 : 12));      // with every picture, or every other one on a fast screen
+    if (due && !(asleep && key === skyKey && skyAt > 0)) { if (skyAt < 0) root.classList.add('lit'); skyAt = now; skyKey = key; sky.draw(at, v); }
+  }
+  if (still && flight) { if (whose === 'hero') flight.poster(); else if (footTop < H) flight.poster('home', berth); else flight.none(); }
+  if (!still) dust.tick(dt);
+
+  /* the bar */
+  const tall = H > W, pale = inDrive && past === 0 && ((t > 2.3 && t < 10.45) || (t > CUES.lights[0] + 0.1 && (tall ? t < CUES.seek[0] : N < 1.4))); if (barEl.classList.contains('pale') !== pale) barEl.classList.toggle('pale', pale);      // light on dark as soon as the lights of the city come on
+  const solid = rich && spots.made - past < H - 24 && footTop > H - 24; if (barEl.classList.contains('solid') !== solid) barEl.classList.toggle('solid', solid);      // the list runs on underneath the bar
+  const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); bar.tick(dt, early || root.classList.contains('cut')); if (pages.page !== kept) { kept = pages.page; keep('sessionStorage', 'page', kept); }
+}
+
+/* ---- begin ---- */
+if (rich) history.scrollRestoration = 'manual';
+setLanguage(root.dataset.lang); resize();
+new ResizeObserver(survey).observe(document.body); addEventListener('resize', resize);
+document.fonts?.ready.then(() => { survey(); fitDrive(); fitStars(); });
+{ const again = performance.getEntriesByType?.('navigation')[0]?.type, page = rich && (again === 'reload' || again === 'back_forward') ? +keep('sessionStorage', 'page') : 0; if (page > 0) pages.jump(page); else if (location.hash.length > 1) { const i = rich ? NAMES.indexOf(location.hash.slice(1)) : -1; if (i >= 0) pages.jump(i, true); else visit(location.hash.slice(1)); } }
+
+/** Resolves once a few pictures in a row have come on time. */
+const calm = most => new Promise(done => { const t0 = performance.now(); let last = t0, good = 0; const step = now => { good = now - last < 21 ? good + 1 : 0; last = now; if (good > 4 || now - t0 > most) done(); else requestAnimationFrame(step); }; requestAnimationFrame(step); });
+async function meetHer() {
+  const c = await createCast($('#cast')); if (!c) throw 0; flight = createFlight(c, { dust, still }); flight.lang = root.dataset.lang; flight.resize(spots.W, spots.H, spots.low, spots.side, spots.said);
+  if (pages.place > 0 || still) { flight.begin(true); return; }
+  await Promise.race([sky.up, new Promise(r => { setTimeout(r, 1500); })]); await calm(700); flight.begin(pages.place > 0); while (flight.writing && pages.place === 0) await breath(); for (let n = 0; !flight.seated && pages.place === 0 && n < 200; n++) await breath();
+}
+/** What later pages need, one thing after the other, once the first one has had its turn. */
+async function prepare() {
+  try { const p = await createPortrait(paper, { strokes: 'assets/portrait.bin', picture: 'assets/portrait.webp' }); if (!p) throw 0; p.resize(); if (rich) await p.rehearse(() => pages.place === 0); portrait = p; survey(); if (!rich) p.update(1, 0, true, true); } catch { $('.portrait').classList.add('plain'); }
+  callDrive();
+}
+if (rich) {
+  let last = performance.now();
+  const frame = now => { requestAnimationFrame(frame); const gap = now - last, dt = Math.min(0.05, Math.max(0, gap / 1000)); last = now; if (document.hidden) return; if (gap < 200) pace += (gap - pace) * 0.04; tick(dt * breeze(dt), now); };
+  requestAnimationFrame(frame);
+  meetHer().catch(() => root.classList.add('no-cast')).then(prepare);
+} else { survey(); stars.enter(); prepare(); }
