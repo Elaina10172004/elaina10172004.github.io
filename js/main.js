@@ -8,6 +8,7 @@ import { createPages } from './pages.js';
 import { createBar } from './bar.js';
 import { createStars } from './stars.js';
 import { createVisit } from './visit.js';
+import { createWalk } from './walk.js';
 import { createDust } from './dust.js';
 import { AT, CUES, FILMS, GREEN, reel, when, looks } from './cues.js';
 import { watchPulls } from './prs.js';
@@ -33,8 +34,9 @@ let drive = null, asked = false, cutting = 0;
 const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || !!drive?.baked || plain());
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
-const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
+const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || walk.on || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
 const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: (p, among) => drive?.mark(p, among) ?? null, reach: (w, h) => drive?.reach(w, h) ?? 1.25, get deep() { return drive?.deep ?? 1.25; }, tilt: (p, el, from) => drive?.tilt(p, el, from) ?? [-30, 48], get whole() { return !!drive?.complete; } }, drop: pages.drop });      // the reader's hands on the floating island
+const walk = createWalk(road, { still: still || !rich, drive: () => drive, spark });      // and the reader in the witch's shoes
 const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
 const SWEEPS = [[0.62, 0.46, 0.86], [0.98, 0.66, 0.55], [1, 0.80, 0.50], [0.78, 0.55, 0.80], [0.42, 0.34, 0.62], [0.35, 0.28, 0.56]];
 
@@ -133,6 +135,12 @@ next.addEventListener('click', () => { if (more) scrollBy({ top: innerHeight * 0
 const release = () => { if (hold && hold.t > 0.32 && !still) { ring = { x: hold.x, y: hold.y, t: 0 }; dust.puff(hold.x, hold.y, { n: 70, speed: 360 }); } hold = null; };
 addEventListener('pointerup', release); addEventListener('pointercancel', () => { hold = null; }); addEventListener('blur', () => { hold = null; });
 
+/** Something she has touched answers. */
+function spark(what, x, y) {
+  if (what === 'water') { for (let i = 0; i < 40; i++) dust.add(x + (Math.random() - 0.5) * 14, y - 26, { vx: (Math.random() - 0.5) * 46, vy: 30 + Math.random() * 60, life: 0.35 + Math.random() * 0.8, size: Math.random() < 0.3 ? 1 : 0, color: ['#e8f6ff', '#bfe3ff', '#93c6f2'][i % 3], fall: 420, drag: 0.6 }); return; }
+  const notes = ['piano', 'harp', 'cello', 'music'].includes(what), colors = what === 'cat' ? ['#ff9fb6', '#ffd0dc', '#ff7d9c'] : what === 'fish' ? ['#d8f2ff', '#a8dcf6'] : what === 'ice' ? ['#ffc2d0', '#fff3d6', '#c4ecc8', '#c6cffb'] : what === 'hen' ? ['#fff6ea', '#f3dcc0'] : undefined; for (let i = 0; i < (notes ? 22 : 30); i++) dust.add(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 30, { vx: (Math.random() - 0.5) * 80, vy: -50 - Math.random() * 110, life: 0.6 + Math.random() * 0.9, size: Math.random() < 0.4 ? 2 : 1, ...(colors && { color: colors[i % colors.length] }), fall: -16, drag: 1.5 });
+}
+
 /** Sky for a picture that is `off` heights below its place (or above it, if negative). */
 const open = (off, lip) => ({ ...look, shift: lift - off * 0.84, edge: [lip - off - 0.085, 0.19, off > 0 ? 1.1 - off * 1.1 : 9, 0.1] });
 const show = (el, on) => { if (el.classList.contains('on') !== on) { el.classList.toggle('on', on); el.inert = !on; } };
@@ -205,13 +213,13 @@ function tick(dt, now) {
   if (inAbout && flight && !still) { const cut = L < LEAP.end - 0.6 ? unit((flight.broom.x + 20 - spots.line[0]) / (spots.line[2] / 0.9 + 20)) : 1; heading.style.clipPath = cut >= 1 ? '' : `inset(-20% ${((1 - cut) * 100).toFixed(1)}% -20% -4%)`; }      // the broom brushes the heading onto the page
 
   /* the drive */
-  guest.tick(dt, inDrive && pages.page === pageOf('drive') && pages.resting && past === 0 && !!drive?.baked, mouse, look);
+  const free = inDrive && pages.page === pageOf('drive') && pages.resting && past === 0 && !!drive?.baked; walk.tick(dt, free); guest.tick(dt, free && !walk.on, mouse, look); guest.view.foot = walk.foot;
   if (inDrive) {
     /* only the words of the page the way leads to, and none while a page is just passed through */
     const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here !== 1 ? '-1' : t >= CUES.aside[1] - 0.5 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
     if (frozen && drive?.rush()) stale = true;                                                // the painting stands still: time for what had to be put off
-    if (drive && (live || stale || turning || t !== filmAt || !shot)) {
-      if (live) roadTime += air; const r = drive.frame({ dt: live ? (pages.paused ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
+    const alive = live || walk.on; if (drive && (alive || stale || turning || t !== filmAt || !shot)) {
+      if (alive) roadTime += air; const r = drive.frame({ dt: alive ? (pages.paused && !walk.on ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live: alive, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
       if (r) { shot = r; stale = false; filmAt = t; }
     }
     const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }

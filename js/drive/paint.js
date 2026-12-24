@@ -2,6 +2,7 @@
 // strokes tells each pixel where the middle of the stroke lies that covers it, and there is looked. Leaves are dabs of one colour each.
 import { programs, feed, frame } from '../gl.js';
 import { createSwatches, METRES, CELLS } from './swatches.js';
+import { paintings } from './pictures.js';
 import { HALF, DEEP } from './town.js';
 
 const HEAD = `#version 300 es
@@ -21,32 +22,53 @@ const HEAVEN = `uniform sampler2D uSky; uniform vec4 uSkyAt; uniform vec3 uSkyTi
 vec3 heaven(vec3 d, float blur){ vec2 a = vec2(atan(d.z, d.x), asin(clamp(d.y, -1., 1.))); a.x = mod(a.x - uSkyAt.x + 3.14159, 6.28318) - 3.14159; vec2 u = a / uSkyAt.zw - vec2(0., uSkyAt.y / uSkyAt.w); u.y = clamp(u.y, .012, .985); return pow(textureLod(uSky, vec2(u.x, 1. - u.y), blur).rgb, vec3(2.2)) * uSkyTint; }`;
 const TONE = `uniform float uExpose; vec3 tone(vec3 c){ c = 1. - exp(-c * uExpose); c = pow(c, vec3(1. / 2.2)); c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1.10); c = mix(c, c * c * (3. - 2. * c), .24); return c + vec3(.105, .085, .185) * pow(1. - c, vec3(4.)); }`;
 
-const WORLD_VERT = HEAD + `
+/* `s`: cosine and sine of the heading, how hard it brakes, how far the nose is up. */
+const TURN = `vec3 turnBy(vec3 v, vec4 s){ if (s.w != 0.) { float c = cos(s.w), n = sin(s.w); v = vec3(v.x * c - v.y * n, v.x * n + v.y * c, v.z); } return vec3(v.x * s.x + v.z * s.y, v.y, -v.x * s.y + v.z * s.x); }`;
+const OUTSIDE_VERT = HEAD + `
 layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol; layout(location = 6) in vec2 aUv; layout(location = 7) in vec4 aLook;
 layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; layout(location = 5) in vec4 iTint;
 invariant gl_Position; uniform mat4 uView; uniform sampler2D uBake; uniform bool uBaked; uniform vec3 uS0, uS1, uS2, uSide, uBounce, uLamp, uLamps[16];
 out vec3 vP, vN, vC, vSky; out vec2 vU, vGlow; out float vOpen; flat out uvec2 vPack;
-vec3 turnBy(vec3 v, vec4 s){ return vec3(v.x * s.x + v.z * s.y, v.y, -v.x * s.y + v.z * s.x); }
+${TURN}
 void main(){
-  vec3 P = turnBy(aPos * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(aDir.xyz / 127., iSpin); int mat = int(aDir.w + .5) & 15; vPack = uvec2(uint(mat) | uint(aLook.x + .5) << 8 | uint(aLook.y + .5) << 16 | uint(aCol.a * 255. + .5) << 24, floatBitsToUint(iSpin.z)); vP = P; vN = N; vU = aUv / 200.;
+  vec3 P = turnBy(aPos * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(aDir.xyz / 127., iSpin); int mat = int(aDir.w + .5) & 15; vPack = uvec2(uint(mat) | uint(aLook.x + .5) << 8 | uint(aLook.y + .5) << 16 | uint(aCol.a * 255. + .5) << 24, floatBitsToUint(max(iSpin.z, 0.))); vP = P; vN = N; vU = aUv / 200.;
   vC = pow(aCol.rgb, vec3(2.2)); if (!uBaked && aLook.w > .5) vC *= iTint.rgb;
-  vec4 sh; if (uBaked) sh = texelFetch(uBake, ivec2(gl_VertexID & 511, gl_VertexID >> 9), 0); else { float h = (.5 + .5 * N.y) * mix(.45, 1., smoothstep(0., .9, aPos.y)); sh = vec4(h, N.x * .3 * h, .33 * (h + N.y * h), N.z * .3 * h); }
+  vec4 sh; if (uBaked) sh = texelFetch(uBake, ivec2(gl_VertexID & 511, gl_VertexID >> 9), 0); else { float h = (.5 + .5 * N.y) * mix(.45, 1., smoothstep(0., .9, P.y)); sh = vec4(h, N.x * .3 * h, .33 * (h + N.y * h), N.z * .3 * h); }
   if (int(aLook.x + .5) == 12 && N.y > .25) sh = max(sh, vec4(.40, sh.y, .36, sh.w));      // thin cloth lets light through
   sh *= pow(max(sh.x, .03), -.26); vOpen = sh.x * aLook.z / 255.; sh *= aLook.z / 255.;      // shade is never dull in a painting
   vSky = uS0 * sh.x + uS1 * sh.z + uS2 * max(sh.y * uSide.x + sh.w * uSide.z, 0.) + uBounce * (1. - N.y) * .5 * mix(mix(.35, 1., sh.x), 1.9, smoothstep(-3.7, -7., P.y)); vGlow = vec2(uBaked ? aLook.w / 255. : 0., 0);
+  if (iSpin.z < 0.) { vSky = -iSpin.z * (uS0 * (.40 + .16 * N.y) + uBounce * .15); vOpen *= .5; vGlow.x = -iSpin.z * (.46 + .26 * N.y); }      // somebody who stands in a room
   if (uLamp.r > .002) { float l = 0.; for (int i = 0; i < 16; i++) { vec3 d = uLamps[i] - P; float r = dot(d, d); d /= sqrt(r); l += (max(dot(N, d), 0.) * .85 + .15) * smoothstep(.0, .55, d.y) / (r + 7.); } vGlow.y = l * 34. * mix(.55, 1., vOpen); }
   gl_Position = uView * vec4(P, 1);
 }`;
-const WORLD_FRAG = cut => HEAD + `
+/* Inside a house every point knows what the day, the lamps and the fire give it; what the room does (row 2: lamps on, fire, sun on the floor, day), and where doors and other moving things are (rows 0 and 1: hinge and angle, axis and way), stands in a small texture. */
+const INSIDE_VERT = HEAD + `
+layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol; layout(location = 6) in vec2 aUv; layout(location = 7) in vec4 aLook; layout(location = 8) in vec4 aMore;
+invariant gl_Position; uniform mat4 uView; uniform sampler2D uState; uniform vec3 uS0, uBounce, uSun, uEye; uniform float uNight;
+out vec3 vP, vN, vC, vSky; out vec2 vU, vGlow; out float vOpen; flat out uvec2 vPack;
+vec3 about(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
+void main(){
+  ivec4 own = ivec4(aMore + .5); vec4 pin = texelFetch(uState, ivec2(own.z, 0), 0), axis = texelFetch(uState, ivec2(own.z, 1), 0), here = texelFetch(uState, ivec2(own.x, 2), 0);
+  vec3 P = aPos, N = aDir.xyz / 127.; if (own.z > 0) { P = about(P - pin.xyz, axis.xyz, pin.w) + pin.xyz + axis.xyz * axis.w; N = about(N, axis.xyz, pin.w); }
+  vec3 e = vec3(aLook.zw, aMore.y) / 255.; e *= e * vec3(1., 2., 2.);
+  int mat = own.w > 0 ? 7 : int(aDir.w + .5) & 15; float shine_ = aMore.w / 255. * max(here.x, smoothstep(.35, 1.1, e.z) * here.y);
+  vPack = uvec2(uint(mat) | uint(aLook.x + .5) << 8 | uint(aLook.y + .5) << 16 | uint(aCol.a * 255. + .5) << 24, floatBitsToUint(shine_)); vP = P; vN = N; vU = aUv / 200.; vC = pow(aCol.rgb, vec3(2.2));
+  float day = 2.0 * pow(max(e.x, .0002), .66) * here.w; vOpen = clamp(day, 0., 1.);
+  vSky = day * (uS0 * mix(.92, 1.10, .5 + .5 * N.y) + uBounce * .45) + uSun * here.z * (.30 + 1.1 * sqrt(e.x)) + uS0 * .035; vGlow = vec2(pow(max(e.y, .0001), .80) * 1.05 * here.x, pow(max(e.z, .0001), .85) * here.y);
+  gl_Position = uView * vec4(P, 1);
+}`;
+/* `inside` is for the rooms of a house, `glass` for its windows once one can look into them. */
+const WORLD_FRAG = (cut, inside = false, glass = false) => { let text = HEAD + `
 in vec3 vP, vN, vC, vSky; in vec2 vU, vGlow; in float vOpen; flat in uvec2 vPack;
-uniform sampler2D uStrokes, uPrint, uGround; uniform sampler2DArray uSwatch; uniform float uMetres[16]; uniform vec3 uSide; uniform bool uFloor;
+uniform sampler2D uStrokes, uPrint, uGround; uniform sampler2DArray uSwatch; uniform float uMetres[${METRES.length}]; uniform vec3 uSide; uniform bool uFloor;
 uniform vec3 uSun, uS0, uS1, uS2, uEye, uGold, uPaper, uInk, uWarm, uLamp; uniform vec4 uScan; uniform float uNight, uLit, uTime, uHot, uStroke, uClock; uniform bool uClip; uniform int uSignal[12]; uniform vec4 uTune;
 out vec4 color;
 ${NOISE}${SUN}${HEAVEN}${TONE}${cut ? AMID : ''}
+${glass ? 'uniform float uClear, uWithin;' : ''}
 float hand(vec2 q, float a, float l, float w){ vec2 d = vec2(sin(a), -cos(a)); float t = clamp(dot(q, d), -.14, l), r = length(q - d * t); return smoothstep(w + .012, w - .004, r * (1. + .5 * t)); }
-vec3 air(vec3 d, float blur){ return mix(heaven(vec3(d.x, abs(d.y) * .5 + .02, d.z), blur) * .95, uS0 * 1.1 + uS1 * d.y, .25) + uSun * .06 * pow(max(dot(d, uSunDir), 0.), 6.); }
+${inside ? `vec3 about = vec3(0); vec3 air(vec3 d, float blur){ return about * mix(vec3(.30, .27, .29), vec3(.78, .70, .62), smoothstep(-.5, .8, d.y)); }` : `vec3 air(vec3 d, float blur){ return mix(heaven(vec3(d.x, abs(d.y) * .5 + .02, d.z), blur) * .95, uS0 * 1.1 + uS1 * d.y, .25) + uSun * .06 * pow(max(dot(d, uSunDir), 0.), 6.); }`}
 void main(){
-  vec2 dx = dFdx(vU), dy = dFdy(vU); vec3 px = dFdx(vP), py = dFdy(vP), sx = dFdx(vSky), sy = dFdy(vSky); float s = dot(vP, uScan.xyz) - uScan.w; vec3 N = normalize(vN), V = normalize(uEye - vP); ivec4 vWhat = ivec4(vPack.x & 255u, vPack.x >> 8 & 255u, vPack.x >> 16 & 255u, vPack.x >> 24); int mat = vWhat.x;      // material, sample, shine, seed
+  vec2 dx = dFdx(vU), dy = dFdy(vU); vec3 px = dFdx(vP), py = dFdy(vP), sx = dFdx(vSky), sy = dFdy(vSky); float s = dot(vP, uScan.xyz) - uScan.w; vec3 N = normalize(vN), V = normalize(uEye - vP); ${glass ? 'if (dot(N, V) < 0.) N = -N;' : ''} ivec4 vWhat = ivec4(vPack.x & 255u, vPack.x >> 8 & 255u, vPack.x >> 16 & 255u, vPack.x >> 24); int mat = vWhat.x;      // material, sample, shine, seed
   ${cut ? `if (uClip && max(abs(vP.x), abs(vP.z)) > ${HALF.toFixed(1)}) discard; if (s > 0. && vP.y < uLow || uGone > 0. && bayer(ivec2(gl_FragCoord.xy)) < uGone) discard;` : ''}
   ${cut ? `if (s < 0. && vP.y < -${(DEEP + 0.03).toFixed(2)}) discard;                                       // the rock below is only there as long as this is a picture
   if (s < 0.) { vec3 c = mix(uPaper, uInk, .018 + .045 * (1. - abs(N.y)) * (.6 + .4 * N.x)); c = mix(c, uGold, (.55 * exp(s * 1.6) + .12 * exp(s * .22)) * uHot); if (s > -.12) c = mix(c, uGold, .9 * uHot); color = vec4(c, step(-9., uLow)); return; }` : ''}      // the plane has passed: blank paper with a hint of form
@@ -54,7 +76,7 @@ void main(){
   float D = dx.x * dy.y - dx.y * dy.x, foot = max(sqrt(abs(D)), .35 * max(length(dx), length(dy))), l = log2(max(foot * uStroke, 1e-4)), k = floor(l), f = l - k, cell = exp2(k);
   mat2 R = mat2(.92, .39, -.39, .92); vec2 long_ = vec2(1); if (abs(N.y) > .8) { R = mat2(.74, -.67, .67, .74); if (mat == 9 || mat == 10) { vec2 e = normalize(vec2(uSunDir.x, -uSunDir.z) + 1e-4); R = mat2(e.x, -e.y, e.y, e.x); long_ = vec2(2.7, .74); } } vec2 w = R * vU / long_; vec4 a = texture(uStrokes, w / cell / ${CELLS}. + k * .37), b = texture(uStrokes, w / cell / ${2 * CELLS}. + (k + 1.) * .37); if (b.z < f) { a = b; cell *= 2.; }
   vec2 way = ((a.xy - .5) * 4. * cell * long_) * R, step_ = vec2(way.x * dy.y - way.y * dy.x, way.y * dx.x - way.x * dx.y) / (abs(D) < 1e-12 ? 1e-12 : D); float far = length(step_), most = uStroke * 3.; if (far > most) step_ *= most / far;
-  vec3 P = vP + px * step_.x + py * step_.y, sky = max(vSky + clamp(sx * step_.x + sy * step_.y, -.25 * vSky, .25 * vSky), 0.); float open = vOpen; if (uFloor && N.y > .9 && vP.y < .35) { vec4 g = texture(uGround, P.xz / 80. + .5); g *= pow(max(g.x, .03), -.26); open = g.x; sky = max(uS0 * g.x + uS1 * g.z + uS2 * max(g.y * uSide.x + g.w * uSide.z, 0.), 0.); } vec2 inner = max(vGlow + clamp(dFdx(vGlow) * step_.x + dFdy(vGlow) * step_.y, -.3 * vGlow, .3 * vGlow), 0.); sky += uWarm * inner.x + uLamp * inner.y; float id = a.z, id2 = fract(id * 57.31), id3 = fract(id * 123.7);
+  vec3 P = vP + px * step_.x + py * step_.y, sky = max(vSky + clamp(sx * step_.x + sy * step_.y, -.25 * vSky, .25 * vSky), 0.); float open = vOpen; if (uFloor && N.y > .9 && vP.y < .35) { vec4 g = texture(uGround, P.xz / 80. + .5); g *= pow(max(g.x, .03), -.26); open = g.x; sky = max(uS0 * g.x + uS1 * g.z + uS2 * max(g.y * uSide.x + g.w * uSide.z, 0.), 0.); } vec2 inner = max(vGlow + clamp(dFdx(vGlow) * step_.x + dFdy(vGlow) * step_.y, -.3 * vGlow, .3 * vGlow), 0.); sky += uWarm * inner.x + uLamp * inner.y;${inside ? ' about = sky;' : ''} float id = a.z, id2 = fract(id * 57.31), id3 = fract(id * 123.7);
   float m = uMetres[vWhat.y]; vec4 grain = textureGrad(uSwatch, vec3(vU / m, float(vWhat.y)), dx / m, dy / m); vec3 base = vC * mix(vec3(1), grain.rgb * 2., uTune.x);
   base *= 1. + (id - .5) * .17 * uTune.y; base *= mix(vec3(1.055, 1., .93), vec3(.95, 1., 1.075), id2 * uTune.y + .5 * (1. - uTune.y));
   float n = dot(N, uSunDir), d = max(n, 0.); if (abs(N.y) < .5) d *= mix(.50, 1.12, smoothstep(.20, .82, d)); float raw = d > 0. ? sunlit(mix(vP, P, .55) + N * .05 + uSunDir * .05, .00050 + .0003 * id3, 1.) : 0., lit = smoothstep(.10, .90, raw + (id3 - .5) * .14);
@@ -68,7 +90,7 @@ void main(){
     vec2 e = normalize(uSunDir.xz + 1e-4), q = vec2(dot(P.xz, e), dot(P.xz, vec2(-e.y, e.x))); float near = smoothstep(.55, .10, V.y), ray = noise(q * vec2(.050, .40) + 3.) * .60 + noise(q * vec2(.13, 1.15) + 11.) * .40 + (noise(q * vec2(.42, 4.6) + 5.) - .5) * .30 * near, low = mix(.42, 1., near);      // the low sun rakes over the ground: long warm streaks
     c += uSun * vec3(.165, .126, .090) * smoothstep(mix(.30, .42, near), mix(.78, .66, near), ray + (id - .5) * .07) * lit * low * smoothstep(.75, .30, uSunDir.y) * (mat == 9 ? 1. : .55); }
   else if (mat == 3) {                                                        // print: letters on a board, ink on paper, a poster, the face of a clock
-    vec4 t = textureGrad(uPrint, vU / 64., dx / 64., dy / 64.); int kind = vWhat.w; if (kind < 2 && (vU.x < .1 || vU.x > 31.9)) t = vec4(0); vec3 ink = kind == 0 ? vec3(1., .86, .62) : vec3(.030, .022, .075); if (kind > 1) ink = pow(t.rgb / max(t.a, .01), vec3(2.2)); if (kind == 3) { vec2 q = (vU - vec2(50., 8.)) / 7.5; float h = max(hand(q, uClock * .5236, .46, .052), hand(q, uClock * 6.2832, .74, .036)); ink = mix(ink, vec3(.035, .025, .10), h); }
+    vec4 t = textureGrad(uPrint, vU / 64., dx / 64., dy / 64.); int kind = vWhat.w;${inside ? ' if (kind == 4) t = vec4(textureGrad(uGround, vU / 64., dx / 64., dy / 64.).rgb, 1.);' : ''} if (kind < 2 && (vU.x < .1 || vU.x > 31.9)) t = vec4(0); vec3 ink = kind == 0 ? vec3(1., .86, .62) : vec3(.030, .022, .075); if (kind > 1) ink = pow(t.rgb / max(t.a, .01), vec3(2.2)); if (kind == 3) { vec2 q = (vU - vec2(50., 8.)) / 7.5; float h = max(hand(q, uClock * .5236, .46, .052), hand(q, uClock * 6.2832, .74, .036)); ink = mix(ink, vec3(.035, .025, .10), h); }
     c = mix(base, ink * (.94 + .12 * a.w), t.a) * light; if (kind == 0) c += ink * t.a * (.10 + uNight * .55); if (kind == 3) c += ink * vec3(1., .84, .56) * (.12 + uNight * 1.3); }
   else if (mat == 1) {                                                        // a window: what is behind it, and the sky on it
     float room = hash(vec2(float(vWhat.w) * .37, 3.1)), on = max(step(room, uLit), step(room, .21) * .8), v = vU.y; vec3 in_ = mix(vec3(.075, .07, .17), vec3(.17, .15, .30), v) * (1. + (id - .5) * .5); float cloth = step(.42, fract(room * 7.3)), side = smoothstep(.30, .27, abs(abs(vU.x - .5) - .5) * (1.25 + .5 * room)) * cloth; in_ = mix(in_, vec3(.42, .36, .40) * (.8 + .4 * sin(vU.x * 60.)), side * .75);
@@ -78,32 +100,35 @@ void main(){
     vec3 deep = mix(vec3(.17, .065, .040), vec3(.66, .27, .075), smoothstep(-.05, 1., v)) * (.80 + .40 * noise(vec2(u.x * 3.2 + 4., v * 5. + float(vWhat.w)))); deep += vec3(.62, .30, .085) * exp(-dot((u - vec2(.5, 1.02)) * vec2(1.5, 2.1), (u - vec2(.5, 1.02)) * vec2(1.5, 2.1)) * 5.);
     vec3 cloth = vec3(.98, .50, .25) * (.50 + .11 * sin(u.x * 62.) + .42 * v) * (1. - .22 * smoothstep(.10, .03, abs(fract(u.x * 9.) - .5) + abs(fract(u.y * 9.) - .5))); c = mix(deep, cloth, lace); c = mix(c, vec3(.62, .40, .16), rail);
     c = c * (.90 + .25 * uNight) * (.92 + .16 * id) + air(M, 4.) * (.02 + .80 * F) * (.25 + .75 * smoothstep(.45, .75, noise(P.xy * .9 + P.zz * .7))); }
-  else if (mat == 11) { vec3 q = mix(heaven(vec3(M.x, abs(M.y) * .45 + .20, M.z), 4.5), uS0 * 1.15, .40); float z = fract((vU.x + vU.y * .75) * .58 + .11), slant = smoothstep(.025, .0, abs(z - .36) - .085) + .8 * smoothstep(.02, .0, abs(z - .51) - .018); c = mix(vec3(.075, .065, .17), base * .9, .35 + .30 * id) * (.45 + light * .55) + q * (.16 + .80 * F) + q * .30 * slant + uSun * lit * pow(max(dot(N, H), 0.), 160.) * 3.; }
+  ${inside ? 'else if (mat == 11 && vWhat.w == 7) { float z = fract((vU.x + vU.y * .75) * .58 + .11), slant = smoothstep(.09, .0, abs(z - .36) - .06) + .7 * smoothstep(.05, .0, abs(z - .55) - .015); c = about * mix(vec3(.40, .37, .46), vec3(.86, .84, .90), smoothstep(-.55, .55, M.y + .18 * sin(M.x * 2.3 + M.z * 3.1))) * .82 + about * .13 * slant; }' : ''}
+  else if (mat == 11) { vec3 q = ${inside ? 'air(M, 4.)' : 'mix(heaven(vec3(M.x, abs(M.y) * .45 + .20, M.z), 4.5), uS0 * 1.15, .40)'}; float z = fract((vU.x + vU.y * .75) * .58 + .11), slant = smoothstep(.025, .0, abs(z - .36) - .085) + .8 * smoothstep(.02, .0, abs(z - .51) - .018); c = mix(vec3(.075, .065, .17), base * .9, .35 + .30 * id) * (.45 + light * .55) + q * (.16 + .80 * F) + q * .30 * slant + uSun * lit * pow(max(dot(N, H), 0.), 160.) * 3.; }
   else if (mat == 2) { c = c * (1. - .25 * shine) + air(M, 4.) * shine * (.10 + .75 * F) + uSun * lit * pow(max(dot(N, H), 0.), 40. + 90. * shine) * shine * 1.6; }
   else if (mat == 4) c = mix(base * light * .5 + vec3(1., .70, .36) * .75, vec3(1., .80, .48) * 2.6, uNight);
   else if (mat == 5) { int i = vWhat.w; c = i > 250 || uSignal[min(i >> 2, 11)] == (i & 3) ? base * base * 2.3 + base * .22 + .015 : base * light * .13; }
   else if (mat == 6) c = mix(c, vec3(1., .94, .80) * 3., uNight * .95 + .08);
-  else if (mat == 7) c = base * light * .6 + base * (uintBitsToFloat(vPack.y) * 1.9 + uNight * .7);
+  else if (mat == 7) c = base * light * .6 + base * (uintBitsToFloat(vPack.y) * ${inside ? '2.6' : '1.9'} + uNight * .7);
   else if (mat == 12) c = c * mix(1., .55, uNight) + base * uNight * (vWhat.w > 0 ? 1.5 : .42);
   else if (mat == 14) { vec3 r = normalize(M + vec3(noise(P.xz * 2.1 + uTime * .12) - .5, 0., noise(P.xz * 2.1 + 7. - uTime * .1) - .5) * .22); c = vec3(.05, .09, .14) + base * light * .25 + air(r, 2.) * (.35 + .65 * F); }
   else if (shine > 0.) c += air(M, 5.) * shine * F * .8;
   c *= .97 + .07 * a.w * uTune.y; c += vC * uGold * uGold * (exp(-s * .8) * 1.5 + exp(-s * .16) * .16) * uHot;      // paint has a thickness, and the plane throws its own light
-  c = tone(c); ${cut ? 'c = deepen(c); ' : ''}if (s < .12) c = mix(c, uGold, .95 * uHot); color = vec4(c, 1.);
-}`;
+  c = tone(c); ${cut ? 'c = deepen(c); ' : ''}if (s < .12) c = mix(c, uGold, .95 * uHot); color = vec4(c, 1.);${glass ? `
+  { float t = vP.x * .8 + vP.z * .8 + vP.y * .9, patch_ = smoothstep(.42, .62, noise(vP.xy * vec2(.8, .6) + vP.zz * vec2(.8, .1)) * .7 + noise(vec2(t * 3.1, 2.)) * .3), streak = smoothstep(.10, .03, abs(fract(t * .42) - .5)) * .5 + smoothstep(.03, .01, abs(fract(t * .42 + .13) - .5)) * .5; vec3 q = mix(heaven(vec3(M.x, abs(M.y) * .6 + .05, M.z), 3.), uS0 * 1.2 + uS1 * M.y, .3) * mix(1., .35, uWithin) + uSun * pow(max(dot(N, H), 0.), 60.) * .8;
+    float a = clamp((.04 + .13 * patch_ + .11 * streak + .62 * F) * mix(1., .32, uWithin), 0., .9); color = mix(color, vec4(tone(q) * a, a), uClear); }` : ''}
+}`; if (inside) text = text.replace('uniform float uNight, uLit', 'uniform float uLit').replaceAll('uNight', '0.'); return text; };
 
 /* A pane one can look through: a breath of the evening sky in a few broad patches. */
 const PANE_FRAG = HEAD + `
 in vec3 vP, vN; uniform vec3 uSun, uS0, uS1, uEye; uniform vec4 uScan; out vec4 color;
 ${NOISE}${SUN}${HEAVEN}${TONE}${AMID}
-void main(){ if (dot(vP, uScan.xyz) < uScan.w || vP.y < uLow || uGone > 0. && bayer(ivec2(gl_FragCoord.xy)) < uGone) discard; vec3 N = normalize(vN), V = normalize(uEye - vP), M = reflect(-V, N), H = normalize(uSunDir + V); float F = pow(1. - max(dot(N, V), 0.), 4.), t = vP.x * .8 + vP.z * .8 + vP.y * .9, patch_ = smoothstep(.42, .62, noise(vP.xy * vec2(.8, .6) + vP.zz * vec2(.8, .1)) * .7 + noise(vec2(t * 3.1, 2.)) * .3), streak = smoothstep(.10, .03, abs(fract(t * .42) - .5)) * .5 + smoothstep(.03, .01, abs(fract(t * .42 + .13) - .5)) * .5; vec3 q = mix(heaven(vec3(M.x, abs(M.y) * .6 + .05, M.z), 3.), uS0 * 1.2 + uS1 * M.y, .3) + uSun * pow(max(dot(N, H), 0.), 60.) * .8; float a = clamp(.05 + .16 * patch_ + .13 * streak + .70 * F, 0., .9); color = vec4(deepen(tone(q)) * a, a); }`;
+void main(){ if (dot(vP, uScan.xyz) < uScan.w || vP.y < uLow || uGone > 0. && bayer(ivec2(gl_FragCoord.xy)) < uGone) discard; vec3 N = normalize(vN), V = normalize(uEye - vP); if (dot(N, V) < 0.) N = -N; vec3 M = reflect(-V, N), H = normalize(uSunDir + V); float F = pow(1. - max(dot(N, V), 0.), 4.), t = vP.x * .8 + vP.z * .8 + vP.y * .9, patch_ = smoothstep(.42, .62, noise(vP.xy * vec2(.8, .6) + vP.zz * vec2(.8, .1)) * .7 + noise(vec2(t * 3.1, 2.)) * .3), streak = smoothstep(.10, .03, abs(fract(t * .42) - .5)) * .5 + smoothstep(.03, .01, abs(fract(t * .42 + .13) - .5)) * .5; vec3 q = mix(heaven(vec3(M.x, abs(M.y) * .6 + .05, M.z), 3.), uS0 * 1.2 + uS1 * M.y, .3) + uSun * pow(max(dot(N, H), 0.), 60.) * .8; float a = clamp(.05 + .16 * patch_ + .13 * streak + .70 * F, 0., .9); color = vec4(deepen(tone(q)) * a, a); }`;
 
 /* Leaves, blades and petals: every one a dab of a single colour, its tip pointing outwards. */
 const LIT_VERT = HEAD + `
 layout(location = 0) in vec3 aAt; layout(location = 1) in vec4 aLean; uniform float uRows; out float vLit;
 ${SUN}
 void main(){ vec3 N = normalize(aLean.xyz); vLit = sunlit(aAt + N * .10 + uSunDir * .12, .0007, 0.); gl_Position = vec4((vec2(gl_VertexID & 511, gl_VertexID >> 9) + .5) / vec2(512., uRows) * 2. - 1., 0, 1); gl_PointSize = 1.; }`, LIT_FRAG = HEAD + `in float vLit; out vec4 o; void main(){ o = vec4(vLit); }`;
-const DAB_VERT = HEAD + `
-layout(location = 0) in vec3 aAt; layout(location = 1) in vec4 aLean; layout(location = 2) in vec4 aTint; layout(location = 3) in vec4 aForm;      // place; which way it looks and a number of its own; colour and kind; size, width, openness, how loose it hangs
+const DAB_VERT = (inside = false) => HEAD + `
+${inside ? 'layout(location = 4) in vec4 aRoom; uniform sampler2D uState;' : ''}layout(location = 0) in vec3 aAt; layout(location = 1) in vec4 aLean; layout(location = 2) in vec4 aTint; layout(location = 3) in vec4 aForm;      // place; which way it looks and a number of its own; colour and kind; size, width, openness, how loose it hangs
 uniform mat4 uView; uniform vec3 uRight, uUp, uEye, uSun, uS0, uS1, uS2, uSide, uBounce, uGold; uniform vec4 uScan; uniform float uTime, uWind, uGrow, uHot, uNight, uAway, uLow; uniform bool uCast; uniform vec3 uSunDir; uniform sampler2D uReach;
 out vec3 vT; flat out vec3 vC;
 ${TONE}
@@ -112,11 +137,11 @@ void main(){
   vec2 u = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1., tip = vec2(dot(N, uRight), dot(N, uUp)) * 1.35 + vec2(cos(own * 37.7), sin(own * 37.7)) * .55; float loose = aForm.w, swing = uTime * (1.1 + own) + aAt.x * .7 + aAt.z * .5 + own * 9.; tip += loose * vec2(sin(swing), cos(swing * .8)) * (.10 + .10 * uWind); vec3 right = uRight, up = uUp; if (lies) { right = vec3(1, 0, 0); up = vec3(0, 0, 1); tip = vec2(cos(own * 37.7), sin(own * 37.7)); right.y = -N.x; up.y = -N.z; } tip = normalize(tip + 1e-4); vec2 q = vec2(-tip.y, tip.x) * u.x * aForm.y + tip * u.y;
   float size = aForm.x * uGrow; vec3 P = aAt + (right * q.x + up * q.y) * size + vec3(sin(swing * .6), 0., cos(swing * .5)) * loose * .02; gl_Position = uView * vec4(P, 1); vT = vec3(u * .5 + .5, form); if (uCast) return;
   float n = dot(N, uSunDir), d = pow(clamp(n * .62 + .38, 0., 1.), 1.5), lit = texelFetch(uReach, ivec2(gl_InstanceID & 511, gl_InstanceID >> 9), 0).r * d, open = aForm.z; vec3 base = pow(aTint.rgb, vec3(2.2));
-  vec3 sky = (uS0 * (.55 + .45 * N.y) + uS1 * N.y * .5 + uS2 * max(dot(N, uSide), 0.) * .8 + uBounce * (1. - N.y) * .4) * open; float sun = smoothstep(.05, .42, lit); base = mix(base * vec3(.70, .92, 1.45) + vec3(.004, .010, .022), base * vec3(1.42, 1.16, .74), sun); base *= .88 + .24 * own;
+  vec3 sky = ${inside ? 'vec3(0); { vec4 here = texelFetch(uState, ivec2(int(aRoom.w + .5), 2), 0); vec3 e = aRoom.xyz / 255.; e *= e * vec3(1., 2., 2.); open = min(1., 2. * pow(max(e.x, .0002), .66) * here.w); sky = (uS0 * open * 1.05 + uSun * here.z * (.30 + 1.1 * sqrt(e.x)) + vec3(1.30, .80, .40) * pow(max(e.y, .0001), .80) * here.x + vec3(1.60, .62, .20) * e.z * here.y + uS0 * .035) * (.82 + .18 * N.y); }' : '(uS0 * (.55 + .45 * N.y) + uS1 * N.y * .5 + uS2 * max(dot(N, uSide), 0.) * .8 + uBounce * (1. - N.y) * .4) * open;'} float sun = smoothstep(.05, .42, lit); base = mix(${inside ? 'base * vec3(.94, 1., 1.06)' : 'base * vec3(.70, .92, 1.45) + vec3(.004, .010, .022)'}, base * vec3(1.42, 1.16, .74), sun); base *= .88 + .24 * own;
   vec3 c = base * (sky + uSun * lit * 1.06 * mix(.55, 1., open)); c += base * uGold * uGold * (exp(-s * .8) * 1.5 + exp(-s * .16) * .16) * uHot; vC = tone(c);
 }`;
 const DAB_FRAG = HEAD + `in vec3 vT; flat in vec3 vC; uniform sampler2DArray uDabs; out vec4 color; ${AMID} void main(){ if (uGone > 0. && bayer(ivec2(gl_FragCoord.xy)) < uGone) discard; vec4 t = texture(uDabs, vT); float a = clamp((t.a - .5) / max(fwidth(t.a), .02) + .5, 0., 1.); if (a < .3) discard; color = vec4(deepen(vC * (.90 + .20 * t.r)), a); }`;
-const CAST_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; uniform mat4 uView; void main(){ vec3 v = aPos * iPlace.w; gl_Position = uView * vec4(vec3(v.x * iSpin.x + v.z * iSpin.y, v.y, -v.x * iSpin.y + v.z * iSpin.x) + iPlace.xyz, 1); }`, CAST_FRAG = HEAD + `void main(){}`;
+const CAST_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; uniform mat4 uView; ${TURN} void main(){ gl_Position = uView * vec4(turnBy(aPos * iPlace.w, iSpin) + iPlace.xyz, 1); }`, CAST_FRAG = HEAD + `void main(){}`;
 const LEAF_CAST = HEAD + `in vec3 vT; flat in vec3 vC; uniform sampler2DArray uDabs; void main(){ if (texture(uDabs, vT).a < .5) discard; }`;
 /* The dabs themselves: a tuft of leaves, a single leaf, a blade of grass, a blossom … */
 const FULL = HEAD + `void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`;
@@ -138,10 +163,21 @@ void main(){ vec2 p = gl_FragCoord.xy / 128. * 2. - 1.; float d = -1., v = .5; i
 const DYE_FRAG = HEAD + `uniform sampler2D uPic; uniform vec2 uHour; out vec4 o; void main(){ vec3 t = texelFetch(uPic, ivec2(gl_FragCoord.xy), 0).rgb; float l = dot(t, vec3(.30, .59, .11)), m = smoothstep(-.10, .26, t.r - t.b), a = smoothstep(.34, .80, l), b = smoothstep(.50, .90, l);
   vec3 day = mix(mix(vec3(.31, .55, .90), vec3(.64, .82, .98), a), mix(vec3(.78, .86, .97), vec3(1., .99, .96), b), m), night = mix(mix(vec3(.060, .065, .21), vec3(.13, .15, .40), a), mix(vec3(.17, .18, .43), vec3(.42, .46, .76), b), m);
   o = vec4(mix(mix(t, day, uHour.x), night, uHour.y), 1); }`;
-const DOME_FRAG = HEAD + `uniform vec3 uX, uY, uZ, uDisc; uniform vec2 uPx, uHour, uDrift; uniform vec4 uStage, uPale; uniform float uStroke; uniform sampler2D uStrokes; out vec4 o;
+const DOME_FRAG = HEAD + `uniform vec3 uX, uY, uZ, uDisc; uniform vec2 uPx, uHour, uDrift; uniform vec4 uStage, uPale; uniform float uStroke; uniform vec2 uAfoot; uniform sampler2D uStrokes; out vec4 o;
 ${NOISE}${HEAVEN}
+/* The same picture as a whole sky, for somebody who stands in it and can look anywhere (uAfoot: 1, and where the sun is): it goes from the sun to a quarter turn beside it, and mirrored on; overhead its streaks lie on
+   a ceiling and run towards the horizon, below there is a sea of clouds. */
+vec3 leaf(vec2 u, float b){ return pow(textureLod(uSky, vec2(u.x, 1. - u.y), b).rgb, vec3(2.2)); }
+float fold(float v){ return abs(fract(v * .5 + .5) * 2. - 1.); }
+vec3 vault(vec3 d){
+  float az = atan(d.z, d.x) - uAfoot.y, h = asin(clamp(d.y, -1., 1.)), away = .5 - .5 * cos(az), ca = cos(uAfoot.y), sa = sin(uAfoot.y); vec2 q = vec2(d.x * ca + d.z * sa, d.z * ca - d.x * sa);      // q.x: towards the sun
+  vec3 low = leaf(vec2(az / 1.5708, clamp((h + .055) / 1.0472, .010, .975)), 0.); float gold = smoothstep(.02, .42, low.r - low.b); low = mix(low, low * vec3(.90, .71, 1.08) + vec3(.02, .02, .06), gold * smoothstep(.30, .95, away) * .85);
+  vec2 p = q / max(d.y, .24); vec3 high = leaf(vec2(p.y * .30 + p.x * .06 + .35, .62 + .34 * fold(p.x * .36 + .2)), 0.); high = mix(high, high * vec3(.80, .74, 1.02), .35);
+  float k = smoothstep(.60, .98, h + .30 * (noise(p * vec2(2.2, 5.)) - .5)); vec3 c = mix(low, high, k);
+  if (d.y < .0) { float t = 1. / max(-d.y, .035); vec2 s = q * t; vec3 sea = leaf(vec2(s.y * .085 + s.x * .02 + .1, .07 + .30 * fold(s.x * .10)), clamp(log2(t) - 2.6, 0., 4.)); sea = mix(sea * vec3(.80, .70, .98), vec3(.42, .27, .52), .22); c = mix(c, sea, smoothstep(.015, .20, -d.y)); }
+  return c * uSkyTint; }
 void main(){ vec2 g = gl_FragCoord.xy, e = mix(vec2(3.1, .92), vec2(5.6, 2.0), uStage.w) * uStroke; const mat2 M = mat2(.906, -.423, .423, .906); vec4 a = texture(uStrokes, (M * (g + uDrift * uPx)) / e / ${CELLS}.); vec2 g0 = g; g += ((a.xy - .5) * 4. * e * vec2(.42, .50)) * M;      // long strokes, all of them rising to the right
-  vec2 n = g / uPx * 2. - 1.; vec3 r = normalize(uX * n.x + uY * n.y + uZ), c = heaven(r, 0.);
+  vec2 n = g / uPx * 2. - 1.; vec3 r = normalize(uX * n.x + uY * n.y + uZ), c = uAfoot.x > 0. ? vault(r) : heaven(r, 0.);
   vec2 n0 = g0 / uPx * 2. - 1.; float sun = acos(clamp(dot(normalize(uX * n0.x + uY * n0.y + uZ), normalize(uDisc)), -1., 1.)) + (a.z - .5) * .0008; c = mix(c, mix(mix(vec3(1., .72, .36), vec3(1., .95, .78), uHour.x), vec3(.30, .36, .80), uHour.y), .55 * exp(-sun * 13.)); c = mix(c, mix(vec3(1., .93, .66), vec3(.90, .93, 1.), uHour.y), smoothstep(.0315, .0295, sun));
   if (uStage.w > 0.) { vec2 u = (g / uPx - .5) * uStage.xy + .5 + uDrift; vec3 b = pow(textureLod(uSky, vec2(u.x, 1. - u.y), 0.).rgb, vec3(2.2)) * uSkyTint; float left = smoothstep(.62, .16, g.x / uPx.x) * uStage.z, k = uPale.a * mix(.44, .97, left); b = mix(b, pow(uPale.rgb, vec3(2.2)) * (1. + .10 * (a.z - .5)), k); c = mix(c, b, uStage.w); }
   c = pow(c, vec3(1. / 2.2)); c *= 1. + (a.z - .5) * mix(.045, .030, uStage.w); o = vec4(c, 1); }`;
@@ -163,11 +199,12 @@ void main(){ vec4 c0 = uPart < 1. ? larger(gl_FragCoord.xy * uPart) : texelFetch
 const FORMS = 8;
 
 export async function createPainter(gl, { sky, signs }) {
-  const [world, piece, pane, dab, reach, cast, leafCast, forms, dome, soft, blur, last, copy, dye] = await programs(gl, [[WORLD_VERT, WORLD_FRAG(false)], [WORLD_VERT, WORLD_FRAG(true)], [WORLD_VERT, PANE_FRAG], [DAB_VERT, DAB_FRAG], [LIT_VERT, LIT_FRAG], [CAST_VERT, CAST_FRAG], [DAB_VERT, LEAF_CAST], [FULL, FORM_FRAG], [FULL, DOME_FRAG], [FULL, SOFT_FRAG], [FULL, BLUR_FRAG], [FULL, LAST_FRAG], [FULL, COPY_FRAG], [FULL, DYE_FRAG]]), bare = gl.createVertexArray();
-  const { strokes, samples, fill } = await createSwatches(gl), UNIT = { print: 2, strokes: 3, samples: 4, still: 5, sky: 6, dabs: 8, pic: 9, glow: 10, wide: 13, ground: 14, reach: 16 }, bind = (unit, target, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, t); };
+  const [world, piece, pane, dab, reach, cast, leafCast, forms, dome, soft, blur, last, copy, dye] = await programs(gl, [[OUTSIDE_VERT, WORLD_FRAG(false)], [OUTSIDE_VERT, WORLD_FRAG(true)], [OUTSIDE_VERT, PANE_FRAG], [DAB_VERT(), DAB_FRAG], [LIT_VERT, LIT_FRAG], [CAST_VERT, CAST_FRAG], [DAB_VERT(), LEAF_CAST], [FULL, FORM_FRAG], [FULL, DOME_FRAG], [FULL, SOFT_FRAG], [FULL, BLUR_FRAG], [FULL, LAST_FRAG], [FULL, COPY_FRAG], [FULL, DYE_FRAG]]), bare = gl.createVertexArray();
+  const { strokes, samples, fill, rest } = await createSwatches(gl), UNIT = { print: 2, strokes: 3, samples: 4, still: 5, sky: 6, dabs: 8, pic: 9, glow: 10, wide: 13, ground: 14, reach: 16, state: 17, wall: 18 }, bind = (unit, target, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, t); };
   const dabs = gl.createTexture(); { bind(UNIT.dabs, gl.TEXTURE_2D_ARRAY, dabs); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 7, gl.RGBA8, 128, 128, FORMS); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, 128, 128); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.useProgram(forms.p); gl.bindVertexArray(bare); for (let i = 0; i < FORMS; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, dabs, 0, i); gl.uniform1i(forms.u.uKind, i); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteProgram(forms.p); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v); }
   await frame(); const wide = [sky.width, sky.height], heavens = await feed(gl, UNIT.sky, sky); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.MIRRORED_REPEAT); let air = heavens, dyed = null; await frame(); const prints = await feed(gl, UNIT.print, signs), sharp = gl.getExtension('EXT_texture_filter_anisotropic'); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4); let floor = null;
   let still = null, stillAt = '', order = 0, W = 0, H = 0, W0 = 0, H0 = 0, easel = null; const pic = {}, tune = { v: [1, 1, 1, 1], stroke: 5.5, glow: 1 };
+  let next = null, opened = '', rooms = null, ready = null, hung = null;                       // shadows laid out in advance for a house that is about to be opened; the programs for what is indoors
   const room = size => { const t = gl.createTexture(); bind(UNIT.still, gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, size }; };
   const sheet = (name, w, h, filter = gl.LINEAR) => { let p = pic[name]; if (p && p.w === w && p.h === h) return p; if (!p) p = pic[name] = { t: gl.createTexture(), f: gl.createFramebuffer() }; p.w = w; p.h = h; bind(UNIT.pic, gl.TEXTURE_2D, p.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.bindFramebuffer(gl.FRAMEBUFFER, p.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, p.t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return p; };
   const screen = () => { gl.bindVertexArray(bare); gl.drawArrays(gl.TRIANGLES, 0, 3); }, put = (u, list) => { for (const [n, v] of list) if (u[n]) (v.length === 4 ? gl.uniform4fv(u[n], v) : v.length === 2 ? gl.uniform2fv(u[n], v) : gl.uniform3fv(u[n], v)); }, num = (u, list) => { for (const [n, v] of list) if (u[n]) gl.uniform1f(u[n], v); };
@@ -179,7 +216,15 @@ export async function createPainter(gl, { sky, signs }) {
     put(u, [['uSunDir', m.dir], ['uSun', m.sun], ['uS0', m.s0], ['uS1', m.s1], ['uS2', m.s2], ['uSide', m.side], ['uBounce', m.bounce], ['uLamp', m.lamp], ['uEye', s.eye], ['uGold', s.gold], ['uPaper', s.paper], ['uInk', s.ink], ['uScan', s.scan]]); if (u.uWarm) gl.uniform3f(u.uWarm, 1.30, 0.80, 0.40); num(u, [['uNight', m.night], ['uLit', m.lit], ['uExpose', m.expose], ['uTime', s.time], ['uHot', s.hot]]); if (u.uTune) gl.uniform4fv(u.uTune, tune.v);
   }
   const POSE = () => { gl.vertexAttrib4f(3, 0, 0, 0, 1); gl.vertexAttrib4f(4, 1, 0, 0, 0); gl.vertexAttrib4f(5, 1, 1, 1, 0); };
-  const run = m => { gl.bindVertexArray(m.vao); if (m.inst) { if (m.n) gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, m.n); } else { POSE(); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); } };
+  const run = m => { gl.bindVertexArray(m.vao); if (m.inst) { if (m.n) gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, m.n); } else { POSE(); for (const [at, n] of m.runs ?? [[0, m.count]]) if (n) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, at * 4); } };
+
+  /** The small paintings for the walls indoors: painted a few at a time, and handed over in strips. */
+  async function gallery() {
+    const size = Math.min(innerWidth, innerHeight) < 600 ? 1024 : 2048, work = paintings(size); let sheet_; for (let i = 1; !(sheet_ = work.next()).done; i++) if (i % 6 === 0) await frame();
+    const c = sheet_.value, t = gl.createTexture(), on = () => bind(UNIT.wall, gl.TEXTURE_2D, t), n = size / 8, strip = Object.assign(document.createElement('canvas'), { width: size, height: n }), g = strip.getContext('2d'); on(); gl.texStorage2D(gl.TEXTURE_2D, 1 + Math.log2(size), gl.RGBA8, size, size);
+    for (let y = 0; y < size; y += n) { await frame(); g.drawImage(c, 0, -y); on(); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, gl.RGBA, gl.UNSIGNED_BYTE, strip); }
+    await frame(); on(); gl.generateMipmap(gl.TEXTURE_2D); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4); hung = t; c.width = strip.width = 1;
+  }
 
   let blank = true;
   return {
@@ -187,11 +232,15 @@ export async function createPainter(gl, { sky, signs }) {
     /** Paint the samples, once. */
     prime() { if (!blank) return; blank = false; fill(); },
     /** Dabs, 28 bytes each: place, lean, tint and form. */
-    greens(d) { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d.data, gl.STATIC_DRAW); const S = 28; for (const [i, n, type, norm, at] of [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.BYTE, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 4, gl.UNSIGNED_BYTE, true, 20]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, S, at); gl.vertexAttribDivisor(i, 1); }
+    greens(d) { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d.data, gl.STATIC_DRAW); const S = 28; for (const [i, n, type, norm, at] of [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.BYTE, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 4, gl.UNSIGNED_BYTE, true, 20], ...(d.inside ? [[4, 4, gl.UNSIGNED_BYTE, false, 24]] : [])]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, S, at); gl.vertexAttribDivisor(i, 1); }
       const dots = gl.createVertexArray(); gl.bindVertexArray(dots); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, S, 12); gl.bindVertexArray(null);
-      const rows = Math.ceil(d.n / 512), lit = gl.createTexture(), f = gl.createFramebuffer(); bind(UNIT.reach, gl.TEXTURE_2D, lit); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, 512, rows); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lit, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { vao, dots, lit, f, rows, n: d.n }; },
+      const rows = Math.ceil(d.n / 512), lit = gl.createTexture(), f = gl.createFramebuffer(); bind(UNIT.reach, gl.TEXTURE_2D, lit); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, 512, rows); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lit, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { vao, dots, lit, f, rows, n: d.n, buffers: [b] }; },
+    /** Give back what a plant list or a mesh has taken. */
+    drop(...what) { for (const g of what) { if (!g) continue; for (const v of [g.vao, g.dots, g.wire]) if (v) gl.deleteVertexArray(v); for (const b of g.buffers ?? []) gl.deleteBuffer(b); if (g.lit) gl.deleteTexture(g.lit); if (g.f) gl.deleteFramebuffer(g.f); } },
+    /** Programs and samples for what is indoors: made once, when somebody is about to look there. */
+    get rooms() { return rooms; }, furnish() { return ready ??= Promise.all([programs(gl, [[INSIDE_VERT, WORLD_FRAG(false, true)], [OUTSIDE_VERT, WORLD_FRAG(false, false, true)], [INSIDE_VERT, PANE_FRAG], [DAB_VERT(true), DAB_FRAG]]), rest(), gallery()]).then(([[solid, glass, clear, dab]]) => { rooms = { solid, glass, clear, dab }; }); },
     /** Everything the programs read from has to be in its place again: others use the same slots. */
-    lay() { bind(UNIT.strokes, gl.TEXTURE_2D, strokes); bind(UNIT.samples, gl.TEXTURE_2D_ARRAY, samples); bind(UNIT.dabs, gl.TEXTURE_2D_ARRAY, dabs); bind(UNIT.sky, gl.TEXTURE_2D, air); bind(UNIT.print, gl.TEXTURE_2D, prints); if (floor) bind(UNIT.ground, gl.TEXTURE_2D, floor); if (still) bind(UNIT.still, gl.TEXTURE_2D, still.t); },
+    lay() { bind(UNIT.strokes, gl.TEXTURE_2D, strokes); bind(UNIT.samples, gl.TEXTURE_2D_ARRAY, samples); bind(UNIT.dabs, gl.TEXTURE_2D_ARRAY, dabs); bind(UNIT.sky, gl.TEXTURE_2D, air); bind(UNIT.print, gl.TEXTURE_2D, prints); if (hung) bind(UNIT.wall, gl.TEXTURE_2D, hung); if (floor) bind(UNIT.ground, gl.TEXTURE_2D, floor); if (still) bind(UNIT.still, gl.TEXTURE_2D, still.t); },
     /** The light on the ground, measured from above: a texture over the whole slab. */
     set floor(t) { gl.deleteTexture(floor); floor = t; },
     /** The shadows of leaves, seen from `dir`; with `part` below 1 only so many of them, each that much larger. */
@@ -206,28 +255,39 @@ export async function createPainter(gl, { sky, signs }) {
       air = dyed.t; if (Math.abs(day - dyed.day) + Math.abs(night - dyed.night) < 0.004) return; dyed.day = day; dyed.night = night;
       gl.bindFramebuffer(gl.FRAMEBUFFER, dyed.f); gl.viewport(0, 0, ...wide); gl.disable(gl.DEPTH_TEST); gl.useProgram(dye.p); bind(UNIT.pic, gl.TEXTURE_2D, heavens); gl.uniform1i(dye.u.uPic, UNIT.pic); gl.uniform2f(dye.u.uHour, day, night); screen(); gl.enable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); bind(UNIT.sky, gl.TEXTURE_2D, dyed.t); gl.generateMipmap(gl.TEXTURE_2D);
     },
-    /** The shadows of what stands still; drawn again only when the sun has moved. */
+    /** The shadows of what stands still; drawn again only when the sun has moved or a house (`open`: their numbers) has been opened; when one is closed they can stay. */
     settle(...what) { for (const _ of this.settling(...what)); },
     /** The same bit by bit, for a time when nobody waits for it: a picture that needs them in the meantime settles them itself, and the rest is not needed any more. */
-    *settling(sun, dir, list, greens, size) {
-      const key = dir.map(v => v.toFixed(4)).join() + list.length + greens.length, mine = ++order, BITS = 3; if (key === stillAt && still?.size === size) return; stillAt = ''; if (still && still.size !== size) { gl.deleteTexture(still.t); gl.deleteFramebuffer(still.f); still = null; } still ??= room(size); this.lay();
-      const on = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, still.f); gl.viewport(0, 0, size, size); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 3); }, off = () => { gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null); };
-      on(); gl.clear(gl.DEPTH_BUFFER_BIT); for (const m of list) for (let i = 0; i < BITS; i++) { const [a, b] = [i, i + 1].map(k => Math.round(m.count / 3 * k / BITS) * 3); on(); gl.useProgram(cast.p); gl.uniformMatrix4fv(cast.u.uView, false, sun); gl.bindVertexArray(m.vao); POSE(); gl.drawElements(gl.TRIANGLES, b - a, gl.UNSIGNED_INT, a * 4); off(); yield; if (mine !== order) return; }
-      on(); this.shade(sun, dir, greens); off(); yield; if (mine !== order) return; stillAt = key; bind(UNIT.still, gl.TEXTURE_2D, still.t);
-      gl.disable(gl.DEPTH_TEST); gl.useProgram(reach.p); const u = reach.u; gl.uniformMatrix4fv(u.uSunView, false, sun); gl.uniform3fv(u.uSunDir, dir); gl.uniform1i(u.uStill, UNIT.still); gl.uniform1i(u.uFine, 1); for (const g of greens) { gl.bindFramebuffer(gl.FRAMEBUFFER, g.f); gl.viewport(0, 0, 512, g.rows); gl.uniform1f(u.uRows, g.rows); gl.bindVertexArray(g.dots); gl.drawArrays(gl.POINTS, 0, g.n); } gl.enable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    *settling(sun, dir, list, greens, size, { base = `${list.length}:${greens.length}`, open = '', ahead = false, fresh = greens } = {}) {
+      const key = `${dir.map(v => v.toFixed(4))}/${base}`; if (key === stillAt && still?.size === size && [...open].every(h => opened.includes(h))) return true; const mine = ++order; let map; if (ahead) { if (next && next.size !== size) { gl.deleteTexture(next.t); gl.deleteFramebuffer(next.f); next = null; } map = next ??= room(size); } else { stillAt = ''; if (still && still.size !== size) { gl.deleteTexture(still.t); gl.deleteFramebuffer(still.f); still = null; } map = still ??= room(size); } this.lay();
+      const on = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, map.f); gl.viewport(0, 0, size, size); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 3); }, off = () => { gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }, MOST = 693000, stop = () => mine !== order;
+      on(); gl.clear(gl.DEPTH_BUFFER_BIT); for (const m of list) for (const [from, n] of m.casts ?? m.runs ?? [[0, m.count]]) for (let a = 0; a < n; a += MOST) { on(); gl.useProgram(cast.p); gl.uniformMatrix4fv(cast.u.uView, false, sun); gl.bindVertexArray(m.vao); POSE(); gl.drawElements(gl.TRIANGLES, Math.min(MOST, n - a), gl.UNSIGNED_INT, (from + a) * 4); off(); if (n > 9000) { yield; if (stop()) return false; } }
+      on(); this.shade(sun, dir, greens); off(); yield; if (stop()) return false; if (ahead) [still, next] = [next, still]; stillAt = key; opened = open; bind(UNIT.still, gl.TEXTURE_2D, still.t);
+      gl.disable(gl.DEPTH_TEST); gl.useProgram(reach.p); const u = reach.u; gl.uniformMatrix4fv(u.uSunView, false, sun); gl.uniform3fv(u.uSunDir, dir); gl.uniform1i(u.uStill, UNIT.still); gl.uniform1i(u.uFine, 1); for (const g of fresh) { gl.bindFramebuffer(gl.FRAMEBUFFER, g.f); gl.viewport(0, 0, 512, g.rows); gl.uniform1f(u.uRows, g.rows); gl.bindVertexArray(g.dots); gl.drawArrays(gl.POINTS, 0, g.n); } gl.enable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return true;
     },
     /** The sky, wherever nothing stands in front of it. */
-    dome(s) { gl.useProgram(dome.p); const u = dome.u; skies(u, s); gl.uniform1i(u.uStrokes, UNIT.strokes); put(u, [['uX', s.behind[0]], ['uY', s.behind[1]], ['uZ', s.behind[2]], ['uDisc', s.disc], ['uPx', [W, H]], ['uStage', s.stage], ['uPale', s.pale ?? [1, 1, 1, 0]], ['uHour', s.heaven ?? [0, 0]], ['uDrift', s.drift ?? [0, 0]]]); num(u, [['uStroke', tune.stroke * s.ratio]]); gl.depthRange(1, 1); screen(); gl.depthRange(0, 1); },
+    dome(s) { gl.useProgram(dome.p); const u = dome.u; skies(u, s); gl.uniform1i(u.uStrokes, UNIT.strokes); put(u, [['uX', s.behind[0]], ['uY', s.behind[1]], ['uZ', s.behind[2]], ['uDisc', s.disc], ['uPx', [W, H]], ['uStage', s.stage], ['uPale', s.pale ?? [1, 1, 1, 0]], ['uHour', s.heaven ?? [0, 0]], ['uDrift', s.drift ?? [0, 0]], ['uAfoot', s.afoot ?? [0, 0]]]); num(u, [['uStroke', tune.stroke * s.ratio]]); gl.depthRange(1, 1); screen(); gl.depthRange(0, 1); },
     /** What has a surface: `fixed` stands still and has its own measured light in `uBake`, `moving` does not. */
     world(s, sun, fixed, moving, cut) {
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
       for (const [p, list, own] of [[cut ? piece : world, fixed, 1], [piece, moving, 0]]) { if (!list.length) continue; gl.useProgram(p.p); const { u } = p; lights(p, s, sun); skies(u, s); gl.uniform1i(u.uStrokes, UNIT.strokes); gl.uniform1i(u.uSwatch, UNIT.samples); gl.uniform1i(u.uPrint, UNIT.print); gl.uniform1i(u.uGround, floor ? UNIT.ground : UNIT.print); gl.uniform1i(u.uFloor, own && floor ? 1 : 0); gl.uniform1i(u.uBake, 1); gl.uniform1fv(u.uMetres, METRES); gl.uniform3fv(u.uLamps, s.lamps); gl.uniform1iv(u.uSignal, s.signals); num(u, [['uStroke', tune.stroke * s.ratio], ['uClock', s.hour], ['uLow', s.low ?? -99], ['uGone', s.gone ?? 0], ['uDeep', s.deep ?? 0]]); gl.uniform1i(u.uBaked, own); if (u.uClip) gl.uniform1i(u.uClip, own ? 0 : 1); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); for (const m of list) { if (own && m.light) bind(1, gl.TEXTURE_2D, m.light); run(m); } if (own && list[0].light) bind(1, gl.TEXTURE_2D, list[0].light); gl.disable(gl.CULL_FACE); }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     },
+    /** The insides of houses: `homes` [{ m, runs, state }], each with its own lamps and doors. */
+    homes(s, sun, homes) {
+      if (!homes?.length || !rooms) return; const p = rooms.solid, { u } = p; gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); gl.useProgram(p.p); lights(p, s, sun); gl.uniform3f(u.uLamp, 1.60, 0.62, 0.20); gl.uniform1i(u.uStrokes, UNIT.strokes); gl.uniform1i(u.uSwatch, UNIT.samples); gl.uniform1i(u.uPrint, UNIT.print); gl.uniform1i(u.uGround, hung ? UNIT.wall : UNIT.print); gl.uniform1i(u.uFloor, 0); gl.uniform1i(u.uState, UNIT.state); gl.uniform1fv(u.uMetres, METRES); gl.uniform1iv(u.uSignal, s.signals); num(u, [['uStroke', tune.stroke * s.ratio], ['uClock', s.hour]]);
+      gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); for (const h of homes) { bind(UNIT.state, gl.TEXTURE_2D, h.state); gl.bindVertexArray(h.m.vao); for (const [at, n] of h.runs) if (n) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, at * 4); } gl.disable(gl.CULL_FACE); gl.disable(gl.POLYGON_OFFSET_FILL);
+    },
+    /** The windows of the houses one can look into, `homes` [{ panes: [[vao, at, n, light]], clear, within, glass }]: painted as before from afar, clear from near. And the glass of their doors. */
+    glaze(s, sun, homes) {
+      if (!homes?.length || !rooms) return; gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); { const p = rooms.clear, { u } = p; gl.useProgram(p.p); lights(p, s, sun); skies(u, s); gl.uniform1i(u.uState, UNIT.state); num(u, [['uLow', -99], ['uGone', 0], ['uDeep', 0]]); for (const h of homes) { bind(UNIT.state, gl.TEXTURE_2D, h.state); gl.bindVertexArray(h.m.vao); for (const [at, n] of h.glass) if (n) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, at * 4); } }
+      const p = rooms.glass, { u } = p; gl.useProgram(p.p); lights(p, s, sun); skies(u, s); gl.uniform1i(u.uStrokes, UNIT.strokes); gl.uniform1i(u.uSwatch, UNIT.samples); gl.uniform1i(u.uPrint, UNIT.print); gl.uniform1i(u.uGround, UNIT.print); gl.uniform1i(u.uFloor, 0); gl.uniform1i(u.uBake, 1); gl.uniform1i(u.uBaked, 1); gl.uniform1fv(u.uMetres, METRES); gl.uniform3fv(u.uLamps, s.lamps); gl.uniform1iv(u.uSignal, s.signals); num(u, [['uStroke', tune.stroke * s.ratio], ['uClock', s.hour]]);
+      for (const h of homes) { gl.uniform1f(u.uClear, h.clear); gl.uniform1f(u.uWithin, h.within ? 1 : 0); if (!h.within) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); } for (const [vao, at, n, light] of h.panes) if (n) { bind(1, gl.TEXTURE_2D, light); gl.bindVertexArray(vao); POSE(); gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, at * 4); } gl.disable(gl.CULL_FACE); } gl.depthMask(true); gl.disable(gl.BLEND);
+    },
     /** Glass in front of what has been drawn. */
     panes(s, sun, list) { gl.useProgram(pane.p); const { u } = pane; lights(pane, s, sun); skies(u, s); gl.uniform1i(u.uBake, 1); gl.uniform1i(u.uBaked, 0); num(u, [['uLow', s.low ?? -99], ['uGone', s.gone ?? 0], ['uDeep', s.deep ?? 0]]); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); for (const m of list) if (m.panes) { gl.bindVertexArray(m.vao); POSE(); gl.drawElements(gl.TRIANGLES, m.panes, gl.UNSIGNED_INT, m.after); } gl.depthMask(true); gl.disable(gl.BLEND); },
-    leaves(s, sun, greens) {
-      if (!greens.length) return; gl.useProgram(dab.p); const u = dab.u; lights(dab, s, sun); gl.uniform1i(u.uDabs, UNIT.dabs); gl.uniform1i(u.uReach, UNIT.reach); gl.uniform1i(u.uCast, 0); put(u, [['uRight', s.right], ['uUp', s.up]]); const part = s.dense ?? 1; num(u, [['uGrow', 1 / Math.sqrt(part)], ['uWind', s.wind ?? 0], ['uAway', s.away ?? -2], ['uLow', s.low ?? -99], ['uGone', s.gone ?? 0], ['uDeep', s.deep ?? 0]]); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); for (const g of greens) { bind(UNIT.reach, gl.TEXTURE_2D, g.lit); gl.bindVertexArray(g.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.ceil(g.n * part)); } gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    leaves(s, sun, greens, homes = null) {
+      const p = homes ? rooms?.dab : dab; if (!greens.length || !p) return; gl.useProgram(p.p); const u = p.u; lights(p, s, sun); if (homes) gl.uniform1i(u.uState, UNIT.state); gl.uniform1i(u.uDabs, UNIT.dabs); gl.uniform1i(u.uReach, UNIT.reach); gl.uniform1i(u.uCast, 0); put(u, [['uRight', s.right], ['uUp', s.up]]); const part = s.dense ?? 1; num(u, [['uGrow', 1 / Math.sqrt(part)], ['uWind', s.wind ?? 0], ['uAway', s.away ?? -2], ['uLow', s.low ?? -99], ['uGone', s.gone ?? 0], ['uDeep', s.deep ?? 0]]); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); for (const g of greens) { if (g.state) bind(UNIT.state, gl.TEXTURE_2D, g.state); bind(UNIT.reach, gl.TEXTURE_2D, g.lit); gl.bindVertexArray(g.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.ceil(g.n * part)); } gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     },
     /** How large it is painted, and how large the sheet and the canvas are. */
     size(w, h, w0 = w, h0 = h) { W = w; H = h; W0 = w0; H0 = h0; }, forget() { stillAt = ''; },

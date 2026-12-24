@@ -3,7 +3,7 @@
 import { Kit, dice } from './kit.js';
 import { Green, HABIT } from './green.js';
 import { workshop, DARK, GOLD } from './parts.js';
-import { houses, dormers } from './houses.js';
+import { houses, dormers, PLACES } from './houses.js';
 import { streets } from './street.js';
 import { park } from './park.js';
 import { isle } from './isle.js';
@@ -49,8 +49,7 @@ export function buildTown() {
   for (const [x0, z0, x1, z1] of [[33.2, 17.3, 39.8, 39.8], [20.6, 39.4, 33.2, 39.8], [16.8, -39.8, 31.6, -34.9], [32, -39.8, 39.8, -33.7], [-19.7, -39.8, -16.9, -31.0]]) { k.use('lawn', '#a3bd78'); S.flat(x0, z0, x1, z1, CURB + 0.02, 3); g.grass(Math.round((x1 - x0) * (z1 - z0) * 5), q => [x0 + q() * (x1 - x0), z0 + q() * (z1 - z0)], CURB + 0.02, { size: 0.15 }); }
 
   /* ---- houses ---- */
-  const stand = (x, z, f) => k.at(x, CURB, z, 0, f);
-  say('cream', () => stand(26.6, 23.7, H.cream)); say('rose', () => stand(26.6, 35.3, H.rose)); say('hotel', () => stand(24.3, -27.8, H.hotel)); say('steps', () => stand(35.7, -27.2, H.steps)); say('brick', () => stand(-31.2, -23.9, H.brick)); say('timber', () => stand(-29.2, -35.5, H.timber));
+  PLACES.forEach(({ name, x, z }, i) => say(name, () => { k.house = i + 1; k.at(x, CURB, z, 0, H[name]); k.house = 0; }));
   say('park', () => park(k, g, P, T, roll));
 
   /* ---- trees ---- */
@@ -72,7 +71,7 @@ export function buildTown() {
     P.lights([[23.9, 4.6, -14.95], [21.6, 5.6, -20.9]], 0.5); P.lights([[23.9, 4.6, -14.95], [30.6, 5.6, -20.9]], 0.6); P.lights([[36.2, 4.6, -14.95], [31.6, 5.6, -20.9]], 0.5); P.flags([11.65, 5.2, -25.8], [16.6, 6.2, -29.6], 0.6); for (const [x, z, r] of [[21.0, -17.2, 1.2], [21.5, -17.7, 2.8], [20.6, -17.9, 5.1], [14.4, -24.6, 0.3]]) P.pigeon(x, CURB, z, r, pick(['#a9a6c9', '#8f8fb9', '#e6e0ea'])); T.shelter(12.9, -37.4, W);
   });
   say('north-west', () => {
-    chain(around(-21, -17.7, 6.45, 28, 62, 5)); T.terrace([[-38.6, -15.7], [-37.2, -14.9, true], [-35.6, -15.5], [-34.2, -14.8, true]], ['#2f7278', '#f2e3d0']); T.stall(-19.6, -19.6, 0, '#d8574f', 'flower', 2.8); T.stall(-19.6, -24.2, 0, '#7f9f4a', 'fruit', 2.8); T.stall(-19.6, -28.8, 0, '#e0a84c', 'cheese', 2.8); P.lights([[-22.9, 5.4, -18.4], [-14.95, 4.6, -23.9]], 0.6); P.lights([[-22.9, 5.4, -28.6], [-14.95, 4.6, -23.9]], 0.6); P.flags([-22.9, 6.6, -23.6], [-14.95, 5.4, -36.2], 0.8);
+    chain(around(-21, -17.7, 6.45, 28, 62, 5)); T.terrace([[-38.75, -15.9], [-37.75, -14.45, true], [-36.65, -15.95], [-34.0, -14.8, true]], ['#2f7278', '#f2e3d0']); T.stall(-19.6, -19.6, 0, '#d8574f', 'flower', 2.8); T.stall(-19.6, -24.2, 0, '#7f9f4a', 'fruit', 2.8); T.stall(-19.6, -28.8, 0, '#e0a84c', 'cheese', 2.8); P.lights([[-22.9, 5.4, -18.4], [-14.95, 4.6, -23.9]], 0.6); P.lights([[-22.9, 5.4, -28.6], [-14.95, 4.6, -23.9]], 0.6); P.flags([-22.9, 6.6, -23.6], [-14.95, 5.4, -36.2], 0.8);
     T.bikes(-26.9, -12.0, W, 4); sit(-33.2, -12.0, 0, 1.8); sit(-21.4, -12.3, 0, 1.8); bin(-32.0, -11.8, '#4f6f6a'); bin(-15.2, -25.4, '#4f6f6a'); T.column(-24.6, -13.9); for (const [x, z] of [[-31.8, -11.8], [-27.9, -11.6], [-15.1, -29.6], [-37.4, -11.9 + 0.5], [-17.4, -16.7]]) T.planter(x, z, 0.38, pick(['mixed', 'white', 'rose'])); T.plate(-17.2, -11.6, 0, 1, 3.0); P.postbox(-22.6, CURB, -16.6, 0); for (const [x, z, r] of [[-18.0, -15.6, 1], [-18.6, -15.2, 2.6], [-17.5, -15.0, 4.4], [-28.4, -14.2, 0.2], [-28.9, -14.6, 3]]) P.pigeon(x, CURB, z, r, pick(['#a9a6c9', '#8f8fb9', '#e6e0ea']));
     k.at(-17.4, CURB, -26.4, W, () => k.fine(() => { for (let i = 0; i < 5; i++) { k.use('wood', '#a8744c', 0, 1); k.at((i % 3) * 0.44 - 0.4, i > 2 ? 0.34 : 0, i > 2 ? -0.05 : 0, 0.1 * i, () => { k.box(0, 0, 0, 0.4, 0.32, 0.32, 'b', 0.3); }); } }, 0.6));
   });
@@ -84,5 +83,5 @@ export function buildTown() {
   /* ---- the ground it all stands on ---- */
   let rock; say('slab', () => { rock = isle(k, g, P, roll); }); k.later(() => dormers(k, g)); say('plain sides', () => k.finish());
 
-  return { mesh: k.data(), greens: g.data(), lamps: S.lampSpots, glows: S.glows, clocks: H.clocks, rock };
+  return { mesh: k.data(), greens: g.data(), lamps: S.lampSpots, glows: S.glows, clocks: H.clocks, holes: k.holes, spots: k.spots, lives: k.lives, rock };
 }

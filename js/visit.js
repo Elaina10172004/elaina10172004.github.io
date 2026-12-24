@@ -33,7 +33,7 @@ const STAR = 'M0-10C1-3 3-1 10 0 3 1 1 3 0 10-1 3-3 1-10 0-3-1-1-3 0-10z';
  */
 export function createVisit(area, { still, see, drop }) {
   let open = false, near_ = 0, speed = 0, level = 0, near = null, drift = [0, 0, 0], aim = null, place = [0, 0], pace = [0, 0], from = [0, 0], hold = null, az = 0, whirl = 0, el = 0, tip = 0, pose = null, home = null, here = null, drag = null, pair = null, slid = false, timer = 0, moved = -1e9, at = -1e9, cursor = '', over = false, lit = null, look = { x: 0, y: 0, tx: 0, ty: 0 }, shut = 9, sound = 0;      // near_: how close the camera is, level: how close it should be, both as a logarithm; 0 is where the film has left it
-  const touch = new Map(), view = { free: false, k: 0, far: 0, p: null, q: place, az: 0, el: 0 }, half = (x, y) => [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2], most = () => see.reach(LEAST), least = -Math.log(1 + FAR), gain = () => clamp(240 / Math.min(innerWidth, innerHeight), 0.24, 0.55);
+  const touch = new Map(), view = { free: false, foot: null, k: 0, far: 0, p: null, q: place, az: 0, el: 0 }, half = (x, y) => [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2], most = () => see.reach(LEAST), least = -Math.log(1 + FAR), gain = () => clamp(240 / Math.min(innerWidth, innerHeight), 0.24, 0.55);
 
   /** Closer to `p`, which the picture shows at (x, y). */
   function enter(p, x, y, k = see.deep) {

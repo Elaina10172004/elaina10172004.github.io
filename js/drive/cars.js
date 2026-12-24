@@ -172,12 +172,3 @@ export function buildBus() {
   G.bumper([[4.60, 0.42, 1.31], [5.02, 0.42, 1.20], [5.34, 0.425, 0.70], [5.42, 0.43, 0]], 0.050, [5.415, 0.43, 0.42]); G.bumper([[-4.80, 0.44, 1.31], [-5.20, 0.44, 1.18], [-5.40, 0.445, 0.70], [-5.44, 0.45, 0]], 0.050); G.plate(5.47, 0.38, 1, 0.44); G.plate(-5.32, 0.70, -1, 0.40);
   return k.data();
 }
-
-/** Two walkers' poses share one mesh: clothes take the instance colour. */
-export function buildWalker() {
-  const k = new Kit(), tube = (pts, n = 7) => k.loft(pts.map(([y, x, rx, rz]) => Array.from({ length: n }, (_, i) => { const a = i / n * 6.283; return [x + Math.cos(a) * rx, y, -Math.sin(a) * rz]; })), { caps: 'az', lines: [2, 3, 0.5] });
-  k.paint('#3d4273', MAT.matte); for (const [s, d] of [[-1, 0.16], [1, -0.16]]) k.at(0, 0, s * 0.1, 0, () => tube([[0, d, 0.1, 0.075], [0.42, d * 0.45, 0.085, 0.08], [0.84, 0, 0.1, 0.1]]));
-  k.paint('#ffffff', MAT.paint); tube([[0.78, 0, 0.15, 0.19], [1.1, 0, 0.15, 0.2], [1.36, 0, 0.13, 0.21], [1.44, 0, 0.07, 0.1]], 8); for (const [s, d] of [[-1, -0.16], [1, 0.16]]) k.rod([0, 1.34, s * 0.22], [d, 0.86, s * 0.26], 0.055, 5, 0.5);
-  k.paint('#f6d3bd', MAT.skin).ball(0.01, 1.58, 0, 0.125, 8, 5, 1.12, [3, 4, 0.5]); k.paint('#3a3158', MAT.matte).ball(-0.025, 1.625, 0, 0.13, 8, 5, 0.98, [9, 9, 0]);
-  return k.data();
-}

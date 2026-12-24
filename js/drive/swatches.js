@@ -3,7 +3,9 @@
 import { programs } from '../gl.js';
 
 /** How many metres each sample covers, in the order in which they lie in the stack: plaster 0, brick 1, stone 2, tiles 3, slate 4, planks 5, paving 6, setts 7, asphalt 8, grass 9, gravel 10, smooth 11, cloth 12, concrete 13, earth 14, bark 15. */
-export const METRES = [4, 2, 2.4, 2, 1.8, 1.8, 2.4, 1.6, 6, 2.4, 1.6, 2, 1, 4, 5, 1.2];
+export const METRES = [4, 2, 2.4, 2, 1.8, 1.8, 2.4, 1.6, 6, 2.4, 1.6, 2, 1, 4, 5, 1.2,
+  /* and for the rooms: parquet 16, glazed tiles 17, flowered paper 18, striped paper 19, chequered floor 20, marble 21, carpet 22, wickerwork 23, patterned floor tiles 24, boarded walls 25 */ 2, 1.2, 1.12, 0.9, 1.8, 3, 0.8, 0.4, 0.8, 1.2];
+const OUTSIDE = 16;                                            // so many of them are wanted from the start
 export const CELLS = 64;                                       // strokes along one side of the sheet
 
 const FULL = `#version 300 es
@@ -26,13 +28,13 @@ void main(){ const float N = ${CELLS}.; vec2 p = gl_FragCoord.xy / 1024. * N; fl
   o = vec4(way / 4. + .5, id, thick); }`;
 
 /* The samples. Colour is a factor around the middle grey; opacity tells how high the surface is. */
-const SAMPLES = HEAD + `uniform int uKind; out vec4 o;
+const COMMON = HEAD + `uniform int uKind; out vec4 o;
 vec2 U; vec4 row(vec2 n, float shift, float s, out vec2 f){ vec2 q = U * n; float r = floor(q.y); q.x += r * shift + (dice(vec2(mod(r, n.y), 5.), s).x - .5) * .16; vec2 c = floor(q); f = q - c; return dice(vec2(mod(c.x, n.x), mod(c.y, n.y)), s); }
 float box(vec2 f, vec2 w){ vec2 d = min(f, 1. - f) / w; return clamp(min(d.x, d.y), 0., 1.); }
 /* near and next-nearest middle of a random scatter */
 vec3 cells(vec2 p, float n, float s){ vec2 c0 = floor(p); vec3 r = vec3(9, 9, 0); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = c0 + vec2(x, y); vec4 h = dice(mod(c, n), s); float d = length(c + .12 + .76 * h.xy - p); if (d < r.x) r = vec3(d, r.x, h.z); else if (d < r.y) r.y = d; } return r; }
 vec3 warm(float t){ return mix(vec3(.93, .99, 1.09), vec3(1.07, 1., .92), t); }
-void main(){ U = gl_FragCoord.xy / 512.; vec3 c = vec3(.5); float h = .5; vec2 f; vec4 r; float m = cloud(U, 4., 1.), fine = cloud(U, 32., 4.);
+`, SAMPLES = COMMON + `void main(){ U = gl_FragCoord.xy / 512.; vec3 c = vec3(.5); float h = .5; vec2 f; vec4 r; float m = cloud(U, 4., 1.), fine = cloud(U, 32., 4.);
   float streak = soft(U * vec2(90., 7.), vec2(90, 7), 2.) * .6 + soft(U * vec2(170., 13.), vec2(170, 13), 3.) * .4, along = soft(U * vec2(6., 80.), vec2(6, 80), 8.) * .6 + soft(U * vec2(12., 170.), vec2(12, 170), 9.) * .4;
   if (uKind == 0) { float worn = smoothstep(.56, .74, cloud(U, 6., 21.)); c = vec3(.5 + (m - .5) * .15 + (fine - .5) * .06) * mix(vec3(1), warm(cloud(U, 3., 11.)), .7); c *= 1. - worn * .10; float k = abs(cloud(U, 5., 31.) - .5); c *= 1. - .22 * smoothstep(.0045, .0, k) * smoothstep(.5, .62, cloud(U, 4., 41.)); h = m; }
   else if (uKind == 1) { r = row(vec2(8, 26), .5, 1., f); float b = box(f + (fine - .5) * .06, vec2(.05, .16)), k = smoothstep(.15, .75, b); vec3 q = vec3(.5 + (r.x - .5) * .26 + (along - .5) * .14) * warm(r.y) * (r.z > .90 ? .74 : r.z < .07 ? 1.20 : 1.); q *= 1. + .12 * smoothstep(.5, .95, f.y) - .10 * smoothstep(.35, .02, f.y); c = mix(vec3(.60, .58, .56) * (.9 + .2 * fine), q, k); h = k; }
@@ -52,6 +54,34 @@ void main(){ U = gl_FragCoord.xy / 512.; vec3 c = vec3(.5); float h = .5; vec2 f
   else { float w = soft(U * vec2(24., 5.), vec2(24, 5), 6.), g = soft(U * vec2(46., 7.) + vec2(0, 2.), vec2(46, 7), 16.), cut = smoothstep(.62, .74, soft(U * vec2(34., 3.), vec2(34, 3), 26.)); c = vec3(.50 + (w - .5) * .22 + (g - .5) * .20 + (fine - .5) * .10) * warm(m); c *= 1. - .34 * cut; h = g; }
   o = vec4(clamp(c, 0., 1.), h); }`;
 
+/* What covers floors and walls indoors. Here the factor may be coloured: on pale ground a pattern shows in colours of its own. */
+const INDOORS = COMMON + `
+float leaf(vec2 p, vec2 at, float turn, vec2 r){ p -= at; p = vec2(p.x * cos(turn) + p.y * sin(turn), -p.x * sin(turn) + p.y * cos(turn)); float t = clamp(p.y / r.y, 0., 1.); return r.x * sin(3.14159 * pow(t, .8)) - abs(p.x) - max(max(-p.y, p.y - r.y), 0.); }
+vec4 over(vec4 c, vec3 ink, float a){ return vec4(mix(c.rgb, ink, clamp(a, 0., 1.)), max(c.a, a)); }
+/* a rose with two leaves and a bud around (0, 0) */
+vec3 rose(vec3 c, vec2 p, float turn, vec3 petal, float e){ p = vec2(p.x * cos(turn) + p.y * sin(turn), -p.x * sin(turn) + p.y * cos(turn)); vec4 q = vec4(c, 0); vec3 green = vec3(.27, .37, .24), pale = vec3(.36, .44, .30);
+  q = over(q, green, smoothstep(0., e, .012 - abs(p.x - .10 * sin(p.y * 7.)) - max(0., abs(p.y + .20) - .26)));
+  for (int i = 0; i < 4; i++) { float f = float(i), s = mod(f, 2.) * 2. - 1.; q = over(q, i < 2 ? green : pale, smoothstep(0., e, leaf(p, vec2(s * .03, -.10 - .11 * floor(f / 2.)), -s * (1.0 - .25 * f), vec2(.055, .22)))); }
+  float r = length(p), a = atan(p.y, p.x); q = over(q, petal, smoothstep(0., e, .150 + .016 * sin(a * 5. + 1.) - r)); q = over(q, petal * vec3(1.10, 1.32, 1.24), smoothstep(0., e, .100 + .013 * sin(a * 4.) - length(p - vec2(-.012, .020)))); q = over(q, petal * vec3(.84, .60, .66), smoothstep(0., e, .014 - abs(length(p - vec2(-.008, .016)) - .058 - .010 * sin(a * 3.)))); q = over(q, petal * vec3(.80, .52, .60), smoothstep(0., e, .026 - length(p - vec2(-.004, .012))));
+  vec2 b = p - vec2(.20, .17); q = over(q, green, smoothstep(0., e, .008 - abs(b.x + b.y * .3 + .03) - max(0., abs(b.y + .10) - .10))); q = over(q, petal * vec3(1.05, 1.15, 1.12), smoothstep(0., e, .042 - length(b * vec2(1.25, 1.)))); return q.rgb; }
+void main(){ U = gl_FragCoord.xy / 512.; vec3 c = vec3(.5); float h = .5; vec2 f; vec4 r; float m = cloud(U, 4., 1.), fine = cloud(U, 32., 4.);
+  float streak = soft(U * vec2(90., 7.), vec2(90, 7), 2.) * .6 + soft(U * vec2(170., 13.), vec2(170, 13), 3.) * .4;
+  if (uKind == 16) {                                                          // herringbone: strips 5 : 1, twenty of them along the diagonal
+    const float A = 20.; const float N = 5.; vec2 p = vec2(U.x - U.y, U.x + U.y) * A; vec2 i = floor(p), q = p - i; float k = mod(i.x - i.y, 2. * N), along, across; vec2 mid; if (k < N) { along = (k + q.x) / N; across = q.y; mid = vec2(i.x - k + N * .5, i.y + .5); } else { float j = 2. * N - 1. - k; along = (j + q.y) / N; across = q.x; mid = vec2(i.x + .5, i.y - j + N * .5); }
+    vec2 u = fract(vec2(mid.x + mid.y, mid.y - mid.x) / (2. * A)); r = dice(mod(floor(u * 1024. + .5), 1024.), 3.); float g = soft(vec2(across * 7. + r.x * 60., along * 2. + r.y * 30.), vec2(997), 5.), e = min(min(along, 1. - along) * N, min(across, 1. - across));
+    c = vec3(.5 + (r.x - .5) * .24 + (g - .5) * .17 + (fine - .5) * .05) * warm(r.z); c *= mix(.50, 1., smoothstep(.015, .07, e)) * (1. + .07 * smoothstep(.80, .95, across)); h = e; }
+  else if (uKind == 17) { vec2 p = U * 12.; vec2 i = floor(p); f = p - i; r = dice(mod(i, 12.), 4.); float b = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y)); c = vec3(.5 + (r.x - .5) * .15 + (m - .5) * .06) * mix(vec3(1), warm(r.y), .7); c *= 1. + .16 * smoothstep(.80, .92, f.y) * smoothstep(.05, .2, f.x) - .14 * smoothstep(.16, .04, f.y) + .07 * smoothstep(.2, .08, f.x); c = mix(vec3(.40, .40, .43), c, smoothstep(.030, .062, b)); h = b; }
+  else if (uKind == 18) { c = vec3(.5 + (m - .5) * .05 + (fine - .5) * .04); float e = .016; for (int j = -1; j <= 4; j++) for (int i = -1; i <= 4; i++) { vec2 g = vec2(i, j), id = mod(g, vec2(3, 2 * 2)); vec4 q = dice(mod(vec2(i, j) + 12., vec2(3, 4)), 6.); vec2 at = (vec2(float(i) + (mod(float(j) + 8., 2.) < .5 ? .25 : .75), float(j) + .5)) / vec2(3, 4); vec2 v = (U - at) * vec2(3.0, 3.0); if (max(abs(v.x), abs(v.y)) > .62) continue; float t = (q.x - .5) * .9; c = rose(c, v * 1.02, t, q.y < .55 ? vec3(.50, .235, .255) : q.y < .8 ? vec3(.50, .36, .21) : vec3(.36, .30, .47), e); }
+    vec2 p = U * vec2(12, 16) + .5, k = floor(p); r = dice(mod(k, vec2(12, 16)), 8.); float d = length(p - k - .5 - (r.xy - .5) * .5); c = mix(c, vec3(.40, .42, .34), .55 * smoothstep(.13, .07, d) * step(.55, r.z)); h = m; }
+  else if (uKind == 19) { float x = U.x * 6., i = floor(x), q = x - i, wide = step(.5, mod(i, 2.) + .01); c = vec3(.5 + (streak - .5) * .05); c *= wide > .5 ? 1.05 : .90; c *= 1. - .16 * smoothstep(.035, .015, min(q, 1. - q)); if (wide > .5) { vec2 v = vec2(q - .5, fract(U.y * 6. + mod(floor(i / 2.), 2.) * .5) - .5); v.y *= 1.; float e = .03, a = max(max(leaf(v, vec2(0, -.02), 0., vec2(.10, .30)), leaf(v, vec2(0, .02), 3.14159, vec2(.10, .30))), max(leaf(v, vec2(0, -.05), .85, vec2(.07, .27)), leaf(v, vec2(0, -.05), -.85, vec2(.07, .27)))); a = max(a, max(leaf(v, vec2(0, .05), 2.3, vec2(.07, .27)), leaf(v, vec2(0, .05), -2.3, vec2(.07, .27)))); c *= 1. - .17 * smoothstep(0., e, a); c *= 1. + .20 * smoothstep(.045, .02, length(v)); } h = q; }
+  else if (uKind == 20) { vec2 p = U * 6., i = floor(p); f = p - i; r = dice(mod(i, 6.), 5.); float b = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y)), vein = smoothstep(.05, .0, abs(cloud(U + r.xy * .37, 6., 3.) - .5)); bool dark = mod(i.x + i.y, 2.) > .5; c = dark ? vec3(.115, .125, .20) * (1. + (r.x - .5) * .3 + .55 * vein) : vec3(.53, .52, .50) * (1. + (r.x - .5) * .08 - .10 * vein); c = mix(vec3(.30, .28, .30), c, smoothstep(.008, .022, b)); h = b; }
+  else if (uKind == 21) { vec2 w = U + (vec2(cloud(U, 3., 7.), cloud(U, 3., 17.)) - .5) * .34; float a = abs(cloud(w, 3., 2.) - .5), b = abs(cloud(w + .3, 6., 12.) - .5); c = vec3(.515 + (m - .5) * .09); c = mix(c, vec3(.36, .37, .45), .75 * smoothstep(.030, .0, a) + .30 * smoothstep(.09, .02, a)); c = mix(c, vec3(.42, .39, .40), .5 * smoothstep(.018, .0, b)); vec2 g = abs(fract(U * 4.) - .5); c *= 1. - .22 * smoothstep(.492, .498, max(g.x, g.y)); h = m; }
+  else if (uKind == 22) { vec2 p = U * 4., i = floor(p); f = p - i - .5; float d = abs(f.x) + abs(f.y), w = sin(U.x * 6.28318 * 90.) * sin(U.y * 6.28318 * 90.); c = vec3(.5 + .02 * w + (fine - .5) * .08); c = mix(c, vec3(.62, .55, .38), smoothstep(.030, .012, abs(d - .44))); c = mix(c, vec3(.40, .40, .50), smoothstep(.030, .012, abs(d - .34)) * .8); float a = atan(f.y, f.x), l = length(f); c = mix(c, vec3(.66, .58, .42), smoothstep(.02, .0, l - .11 - .045 * cos(a * 6.))); c = mix(c, vec3(.42, .30, .36), smoothstep(.02, .0, l - .045)); vec2 k = abs(f) - .5; float e = length(k); c = mix(c, vec3(.60, .52, .40), smoothstep(.015, .0, e - .075 - .02 * cos(atan(k.y, k.x) * 8.))); h = .5; }
+  else if (uKind == 23) { vec2 p = U * 10., i = floor(p); f = p - i; bool o = mod(i.x + i.y, 2.) > .5; float a = o ? f.y : f.x, b = o ? f.x : f.y; float k = pow(max(sin(a * 3.14159), 0.), .5) * (.72 + .28 * sin(b * 3.14159)); r = dice(mod(i, 10.), 6.); c = vec3(.5 + (r.x - .5) * .16) * warm(r.y) * mix(.45, 1.12, k); h = k; }
+  else if (uKind == 24) { vec2 p = U * 4., i = floor(p); f = p - i; vec2 v = abs(f - .5), o = v - .5; float corner = length(o), a = atan(f.y - .5, f.x - .5), l = length(f - .5), e = .014; r = dice(mod(i, 4.), 5.); c = vec3(.54, .52, .48) * (1. + (r.x - .5) * .07); c = mix(c, vec3(.20, .27, .42), smoothstep(e, 0., corner - .31)); c = mix(c, vec3(.52, .50, .45), smoothstep(e, 0., corner - .235)); c = mix(c, vec3(.44, .20, .15), smoothstep(e, 0., corner - .15)); c = mix(c, vec3(.20, .27, .42), smoothstep(e, 0., l - .125 - .065 * pow(abs(cos(a * 2.)), 1.6))); c = mix(c, vec3(.55, .43, .22), smoothstep(e, 0., l - .06)); float b = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y)); c = mix(vec3(.34, .32, .33), c, smoothstep(.006, .016, b)) * (1. + (fine - .5) * .12); h = b; }
+  else { float x = U.x * 10., i = floor(x), q = x - i; r = dice(vec2(i, 3.), 5.); float g = soft(vec2(x * 6., U.y * 4. + r.x * 40.), vec2(60, 997), 7.); c = vec3(.5 + (r.x - .5) * .08 + (streak - .5) * .06 + (g - .5) * .05); c *= 1. - .34 * smoothstep(.05, .02, min(q, 1. - q)); c *= 1. + .10 * smoothstep(.10, .06, abs(q - .10)) - .08 * smoothstep(.06, .03, abs(q - .20)); h = q; }
+  o = vec4(clamp(c, 0., 1.), h); }`;
+
 /** Paints the strokes and lays out the samples: `{ strokes, samples }` are textures. `fill()` paints the samples; the card needs a tenth of a second to get ready for that, so it is left to a moment when nobody minds. */
 export async function createSwatches(gl) {
   const [strokes, samples] = await programs(gl, [[FULL, STROKES], [FULL, SAMPLES]]), bare = gl.createVertexArray(), f = gl.createFramebuffer(), n = METRES.length;
@@ -60,9 +90,11 @@ export async function createSwatches(gl) {
   const a = make(gl.TEXTURE_2D, gl.NEAREST); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1024, 1024); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, a, 0); run(strokes, 1024); gl.deleteProgram(strokes.p);
   const b = make(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_LINEAR); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, n); const sharp = gl.getExtension('EXT_texture_filter_anisotropic'); if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindVertexArray(null);
-  const fill = () => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, f); for (let i = 0; i < n; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, b, 0, i); run(samples, 512, u => gl.uniform1i(u.uKind, i)); }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, b); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.bindVertexArray(null); gl.deleteProgram(samples.p);
+  const lay = (p, from, to) => {
+    const g = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, g); for (let i = from; i < to; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, b, 0, i); run(p, 512, u => gl.uniform1i(u.uKind, i)); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(g); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, b); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.bindVertexArray(null); gl.enable(gl.DEPTH_TEST); gl.deleteProgram(p.p);
   };
-  return { strokes: a, samples: b, fill };
+  gl.deleteFramebuffer(f); let inside = null;
+  /** `rest` adds what is only seen indoors, once somebody is about to look there. */
+  return { strokes: a, samples: b, fill: () => lay(samples, 0, OUTSIDE), rest: () => (inside ??= programs(gl, [[FULL, INDOORS]]).then(([p]) => lay(p, OUTSIDE, n))) };
 }

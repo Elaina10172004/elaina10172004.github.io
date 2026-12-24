@@ -17,13 +17,18 @@ export const HABIT = {
 };
 
 export class Green {
-  constructor(k, roll, room = 3e5) { this.k = k; this.roll = roll; this.buf = new ArrayBuffer(room * 28); this.f = new Float32Array(this.buf); this.i = new Int8Array(this.buf); this.u = new Uint8Array(this.buf); this.n = 0; }
+  constructor(k, roll, room = 3e5) { this.k = k; this.roll = roll; this.buf = new ArrayBuffer(room * 28); this.f = new Float32Array(this.buf); this.i = new Int8Array(this.buf); this.u = new Uint8Array(this.buf); this.n = 0; this.tails = []; }
+  /** Leaves that can be taken off again, with the door they hang on: a small list of their own for every house. */
+  apart(no, f) { if (!no) { f(); return; } const { buf, f: a, i, u, n } = this, t = this.tails[no] ??= new Green(this.k, this.roll, 400); Object.assign(this, { buf: t.buf, f: t.f, i: t.i, u: t.u, n: t.n }); f(); Object.assign(t, { buf: this.buf, f: this.f, i: this.i, u: this.u, n: this.n }); Object.assign(this, { buf, f: a, i, u, n }); }
   /** One dab, in the kit's present frame. `form`: size in metres (its half), width, openness, how loose it hangs; a fifth entry lays it flat on what it looks away from. */
   dab(x, y, z, nx, ny, nz, c, kind, size, wide = 1, open = 1, loose = 0, flat = false) {
+    if (this.mute) return;                                                    // already drawn by somebody else
     if ((this.n + 1) * 28 > this.buf.byteLength) { const b = new ArrayBuffer(this.buf.byteLength * 2); new Uint8Array(b).set(this.u); this.buf = b; this.f = new Float32Array(b); this.i = new Int8Array(b); this.u = new Uint8Array(b); }
     const p = this.k.spot(x, y, z), w = this.k.way(nx, ny, nz), l = Math.hypot(...w) || 1, o = this.n * 7, b = this.n * 28; this.n++; this.f[o] = p[0]; this.f[o + 1] = p[1]; this.f[o + 2] = p[2];
     this.i[b + 12] = w[0] / l * 127; this.i[b + 13] = w[1] / l * 127; this.i[b + 14] = w[2] / l * 127; this.i[b + 15] = this.roll() * 254 - 127; this.u[b + 16] = c[0]; this.u[b + 17] = c[1]; this.u[b + 18] = c[2]; this.u[b + 19] = kind + (flat ? 128 : 0); this.u[b + 20] = clamp(size * this.k.m[5]) * 255; this.u[b + 21] = clamp(wide) * 255; this.u[b + 22] = clamp(open) * 255; this.u[b + 23] = clamp(loose) * 255;
   }
+  /** The dabs made since `from` go where f(x, y, z, size) says, in the kit's present frame; null leaves them where they are. */
+  press(from, f) { const [, , X, Y, Z] = this.k.m; for (let i = from; i < this.n; i++) { const o = i * 7, q = f(this.f[o] - X, this.f[o + 1] - Y, this.f[o + 2] - Z, this.u[i * 28 + 20] / 255); if (q) { this.f[o] = q[0] + X; this.f[o + 1] = q[1] + Y; this.f[o + 2] = q[2] + Z; } } }
   pick(a) { return a[Math.floor(this.roll() * a.length)]; }
   hue(names, spread = 0.12) { const r = this.roll, c = rgb(this.pick(Array.isArray(names) ? names : LEAVES[names] ?? PETALS[names])), v = 1 + (r() - 0.5) * spread * 2, w = (r() - 0.5) * spread * 60; return [clamp(c[0] * v + w, 0, 255), clamp(c[1] * v, 0, 255), clamp(c[2] * v - w, 0, 255)]; }
   /** Leaves over a cloud of balls [[x, y, z, r], …]. `dense` dabs on a square metre, `size` their half length. */
@@ -73,7 +78,7 @@ export class Green {
   }
   /** A fir. */
   fir(x, y, z, s, { size = 0.17 } = {}) {
-    const r = this.roll, k = this.k; k.at(x, y, z, r() * TAU, () => { k.use('bark', '#7a5648'); k.post(0, 0, 0, 0.17, 0.05, 6.4, 8, '', [1, 4, 0.6]); const n = 9; for (let j = 0; j < n; j++) { const t = j / (n - 1), h = 1.1 + t * 5.2, R = 1.55 * (1 - t) ** 0.85 + 0.16, m = Math.max(5, Math.round(R * 8)), on = k.wired; k.fine(() => { k.use('plain', '#3f6457'); k.shade = 165; k.lathe(0, h - 0.34, 0, [[R * 0.66, 0], [R * 0.26, 0.42], [0.05, 0.72]], 9, { lines: null }); k.shade = 255; }); if (j % 2 === 0) { k.wired = false; k.use('plain', '#35594f'); k.lathe(0, h - 0.30, 0, [[R * 0.7, 0], [0.05, 0.75]], 6, { lines: null }); k.wired = on; k.aside(() => { const p = Array.from({ length: 10 }, (_, i) => [Math.cos(i / 10 * TAU) * R, h - 0.3, Math.sin(i / 10 * TAU) * R]); k.loop(p, 0.5); for (let i = 0; i < 10; i += 2) k.edge(p[i], [0, h + 0.5, 0], 0.4); }); }
+    const r = this.roll, k = this.k; k.at(x, y, z, r() * TAU, () => { k.use('bark', '#7a5648'); k.post(0, 0, 0, 0.17, 0.05, 6.4, 8, '', [1, 4, 0.6]); const n = 9; for (let j = 0; j < n; j++) { const t = j / (n - 1), h = 1.1 + t * 5.2, R = 1.55 * (1 - t) ** 0.85 + 0.16, m = Math.max(5, Math.round(R * 8)), on = k.wired; k.fine(() => { k.use('plain', '#3f6457'); k.shade = 165; k.lathe(0, h - 0.34, 0, [[R * 0.66, 0], [R * 0.26, 0.42], [0.05, 0.72]], 9, { caps: 'a', lines: null }); k.shade = 255; }); if (j % 2 === 0) { k.wired = false; k.use('plain', '#35594f'); k.lathe(0, h - 0.30, 0, [[R * 0.7, 0], [0.05, 0.75]], 6, { lines: null }); k.wired = on; k.aside(() => { const p = Array.from({ length: 10 }, (_, i) => [Math.cos(i / 10 * TAU) * R, h - 0.3, Math.sin(i / 10 * TAU) * R]); k.loop(p, 0.5); for (let i = 0; i < 10; i += 2) k.edge(p[i], [0, h + 0.5, 0], 0.4); }); }
         for (let i = 0; i < m; i++) { const a = (i + r() * 0.7) / m * TAU + j, e = 0.85 + 0.3 * r(); const M = Math.max(3, Math.round(R * 7)); for (let q = 0; q < M; q++) { const f = (q + 0.6) / M * R * e, spread = 0.10 + 0.15 * (1 - q / M); for (const w of [-1, 0, 1]) { const side = w * (0.55 + 0.35 * r()), dx = Math.cos(a) - Math.sin(a) * side, dz = Math.sin(a) + Math.cos(a) * side; this.dab(Math.cos(a) * f - Math.sin(a) * w * spread * (0.4 + f), h - 0.36 * f + 0.03 - Math.abs(w) * 0.04 + 0.05 * r(), Math.sin(a) * f + Math.cos(a) * w * spread * (0.4 + f), dx, w ? -0.10 : 0.30, dz, this.hue('deep', 0.10), DAB.grass, size * (0.62 + 0.35 * r()), 0.95, clamp(0.38 + 0.62 * f / R), 0.10); } } } } }, s); return this;
   }
   /** A low round bush. */
@@ -105,6 +110,6 @@ export class Green {
   /** Mixed thoroughly, so that any first part of them is a thinner picture of the whole. */
   data() {
     const w = new Uint32Array(this.buf, 0, this.n * 7), t = new Uint32Array(7), r = this.roll; for (let i = this.n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); if (i === j) continue; for (let q = 0; q < 7; q++) { t[q] = w[i * 7 + q]; w[i * 7 + q] = w[j * 7 + q]; w[j * 7 + q] = t[q]; } }
-    return { data: new Uint8Array(this.buf.slice(0, this.n * 28)), n: this.n };
+    return { data: new Uint8Array(this.buf.slice(0, this.n * 28)), n: this.n, tails: this.tails.map(t => ({ data: new Uint8Array(t.buf.slice(0, t.n * 28)), n: t.n })) };
   }
 }

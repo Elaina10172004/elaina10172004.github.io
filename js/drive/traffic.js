@@ -1,9 +1,10 @@
 // Signals, cars that follow one another, people who wait for their light. Cars run along fixed curves; only our own car asks the model.
+import { STEPS, STAND, WAVE, PASSERS } from './folk.js';
 import { inLane, outLane, turn, bow, HUB, STOP, HALF, CURB } from './town.js';
 import { dice } from './kit.js';
 
 const FAR = 64, WAIT = STOP + 2.6, KINDS = { sedan: 4.7, suv: 4.6, van: 4.95, bus: 10.6, ego: 3.9 };
-const paints = l => l.map(s => [1, 3, 5].map(i => (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2)), TINTS = paints(['#f4f2fb', '#c9cbe6', '#3b4486', '#e58a6f', '#8fb79f', '#d98aa0', '#fdf3e6', '#7f92ea', '#5c5f8f']), COATS = paints(['#f3e2cb', '#8fc4b0', '#7596de', '#e4785a', '#7fb08f', '#d97f98', '#b63e52', '#4a5fb8', '#bda8e2']);      // clothes; and what cars are painted with
+const TAU = Math.PI * 2, near_ = d => ((d % TAU) + 3 * Math.PI) % TAU - Math.PI, paints = l => l.map(s => [1, 3, 5].map(i => (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2)), TINTS = paints(['#f4f2fb', '#c9cbe6', '#3b4486', '#e58a6f', '#8fb79f', '#d98aa0', '#fdf3e6', '#7f92ea', '#5c5f8f']), COATS = paints(['#f3e2cb', '#8fc4b0', '#7596de', '#e4785a', '#7fb08f', '#d97f98', '#b63e52', '#4a5fb8', '#bda8e2']);      // clothes; and what cars are painted with
 const GOLD = [1, 0.58, 0.045], BLUE = [0.17, 0.25, 0.86];
 /** Phases: 0 north–south turn left, 1 north–south ahead (people cross the east–west arms), 2 and 3 the same for east–west. */
 const PLAN = [[8.4, 2.0], [7.6, 2.6], [5.8, 2.0], [7.6, 2.6]];
@@ -36,7 +37,8 @@ const near = (q, b, most) => { const k = Math.min(1, most / (Math.hypot(q[0] - b
 export const chosenRoad = points => { const p = [[inLane(2), FAR]]; for (let i = 0; i < points.length; i += 2) p.push([points[i], points[i + 1]]); p.push([-FAR, points[points.length - 1]]); const o = [p[0]]; for (let i = 0; i < p.length - 1; i++) { const b = p[i], c = p[i + 1], most = 1.5 * Math.hypot(c[0] - b[0], c[1] - b[1]), a = near(p[Math.max(0, i - 1)], b, most), d = near(p[Math.min(p.length - 1, i + 2)], c, most), n = i === 0 || i === p.length - 2 ? 1 : 5; for (let k = 1; k <= n; k++) { const t = k / n; o.push(n === 1 ? c : [0, 1].map(q => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3))); } } return track(o); };
 
 /** Starts empty: let some twenty seconds pass before anybody looks. */
-export function createTraffic() {
+/** `lifts`: how high the people carry their heads at every moment, see folk.js; `yard`: whatever else lives out here (yard.js). */
+export function createTraffic(lifts, yard = null) {
   const roll = dice(4242), cars = [], people = [], stop = FAR - WAIT, made = { sedan: 0, van: 0 }, body = kind => (kind in made ? [['sedan', 'mini'], ['van', 'truck']][kind === 'van' ? 1 : 0][made[kind]++ % 2] : kind); let phase = 1, clock = 2.2, want = 1, gap = Array(16).fill(0), hold = false, hurry = false, cue = false, quiet = false, away = false, other = 1;
   const LATE = 1.5;                                              // the yellow: nobody enters any more
   const green = (k, move, soon = LATE) => { const [g] = PLAN[phase], on = clock < g - soon; return on && (move === 'left' ? phase === (k % 2 ? 2 : 0) : move === 'ahead' ? phase === (k % 2 ? 3 : 1) : phase === (k % 2 ? 0 : 2)); };
@@ -57,6 +59,7 @@ export function createTraffic() {
     if (c.s < stop + 0.4 - (reach - 2.35) && !(green(c.k, c.move) && !busy && (c.tag !== 1 || c.go))) { free = stop - (reach - 2.35) - c.s + 0.9; if (free < 0.05) free = 0.05; }
     for (const o of cars) { if (o === c) continue; let d = 1e9; if (o.k === c.k && o.i === c.i && o.s > c.s && (c.s < stop + 6 || o.j === c.j)) d = o.s - c.s; else if (o.exit === c.exit && o.j === c.j && (c.s > stop || o.k === c.k)) { const m = here - (o.path.length - o.s); if (m > 0 && o.s > stop + 1.5) d = m; } d -= (o.size + c.size) / 2; if (d < free) { free = Math.max(0.05, d); vlead = o.v; } }
     if (c.s > stop - 6 && c.x !== undefined) for (const p of people) if (p.cross && p.going) { const dx = p.wx - c.x, dz = p.wz - c.z, u = dx * c.c - dz * c.n - reach - 0.9, v = Math.abs(dx * c.n + dz * c.c); if (u > -1 && u < 9 && v < 2.1 && u < free) { free = Math.max(0.05, u); vlead = 0; } }   // give way
+    if (guest && c.x !== undefined) { const dx = guest.x - c.x, dz = guest.z - c.z, u = dx * c.c - dz * c.n - reach - 1.1, v = Math.abs(dx * c.n + dz * c.c); if (u > -1.5 && u < 13 && v < 1.55 && u < free) { free = Math.max(0.05, u); vlead = 0; } }
     const bend = Math.max(c.path.bend(c.s + 1), c.path.bend(c.s + 5)), v0 = Math.min(11, Math.sqrt(3.6 / Math.max(bend, 0.012))), dv = c.v - vlead, wish = 1.5 + Math.max(0, c.v * 0.75 + (c.v * dv) / 5.2), a = Math.max(-7, 3.0 * (1 - (c.v / v0) ** 4 - (wish / free) ** 2));
     c.v = Math.max(0, c.v + a * dt); c.s += c.v * dt; c.brake += ((a < -0.8 || c.v < 0.25 ? 1 : 0) - c.brake) * Math.min(1, dt * 9);
   }
@@ -64,19 +67,36 @@ export function createTraffic() {
   /* ---- people: three per crossing, the rest stroll along the pavements ---- */
   for (let k = 0; k < 4; k++) for (let n = 0; n < 4; n++) people.push({ k, cross: true, side: n % 2, u: WAITS[n][0], ends: WAITS[n].slice(1), x: WAITS[n][1 + n % 2], rest: roll() * 2, speed: 2.6 + roll() * 0.5, tint: TINTS[Math.floor(roll() * TINTS.length)], step: roll() * 9 });
   const paths = PATHS.map(p => p.slice()); for (let n = 0; n < 14; n++) { const k = n % 4, b = roll() < 0.5, [off, from, to] = paths[k * 2 + (b ? 0 : 1)].shift(); people.push({ k, along: b, off, from, to, at: from + roll() * (to - from), way: roll() < 0.5 ? 1 : -1, speed: 1 + roll() * 0.5, tint: TINTS[Math.floor(roll() * TINTS.length)], step: roll() * 9 }); }
+  /** Whoever meets the guest stops and turns to her; gives how far they have turned. */
+  const greet = (p, x, z, a, dt) => { const far = p.stay ? 2.7 : 1.35, met = guest && Math.abs(guest.x - x) < far && Math.abs(guest.z - z) < far && Math.hypot(guest.x - x, guest.z - z) < far && !(p.stay && p.busy); p.met = met; p.nod = Math.min(1, Math.max(0, (p.nod ?? 0) + (met ? dt * 4 : -dt * 3))); if (met) p.to = Math.atan2(z - guest.z, guest.x - x); if (!p.nod) return a; const d = ((p.to - a) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI; return a + d * p.nod * p.nod * (3 - 2 * p.nod); };
+  /** They wave when they meet her, and whoever is close enough looks after her: how far the head turns. */
+  const glance = (p, x, z, a, dt) => { p.hail = p.met ? (p.hail > 0 ? Math.max(1e-3, p.hail - dt) : p.greeted ? 0 : 2.3) : 0; if (p.met) p.greeted = true; else if (p.greeted && (!guest || Math.hypot(guest.x - x, guest.z - z) > 4)) p.greeted = false; const near = guest && Math.hypot(guest.x - x, guest.z - z) < 4.5, d = near ? near_(Math.atan2(z - guest.z, guest.x - x) - a) : 0, to = Math.abs(d) < 1.9 ? Math.max(-1.05, Math.min(1.05, d)) : 0; p.look += (to - p.look) * (1 - Math.exp(-dt * 5)); return p.look; };
+  /** Who keeps a shop stands in it. One of them has a counter all round, and comes to the side where somebody stands. */
+  function mind(p, dt) {
+    const { at: [X, Y, Z], round, a } = p.stay; p.still = true; p.busy = false; if (!round) return [X, Y, Z, a];
+    const near = guest && Math.hypot(guest.x - X, guest.z - Z) < 5.5; if (near) p.goal = Math.atan2(Z - guest.z, guest.x - X); else if ((p.rest -= dt) < 0) { p.rest = 4 + 5 * Math.abs(Math.sin(p.gait * 7 + p.angle)); p.goal = p.angle + 1.9 * Math.sin(p.gait * 3 + 1); }
+    const d = near_(p.goal - p.angle), m = (near ? 1.5 : 0.7) / round * dt, x = X + Math.cos(p.angle) * round, z = Z - Math.sin(p.angle) * round; if (Math.abs(d) < 0.12 && !p.going) return [x, Y, z, p.face += near_(p.angle - p.face) * (1 - Math.exp(-dt * 7))];
+    p.going = Math.abs(d) > 0.03; p.busy = p.going; p.still = !p.going; p.angle += Math.sign(d) * Math.min(Math.abs(d), m); p.gait += Math.min(Math.abs(d), m) * round * 5.2; p.face += near_(p.angle + Math.sign(d) * Math.PI / 2 - p.face) * (1 - Math.exp(-dt * 9)); return [x, Y, z, p.face];
+  }
   function walk(p, dt) {
+    if (p.stay) return mind(p, dt); if (p.met) dt = 0;
     if (p.cross) {
       const free = phase === (p.k % 2 ? 1 : 3) && clock > 0.7 && clock < 2.6 && !hurry && !busy && !cars.some(c => c.v > 1 && Math.hypot(c.x - p.wx, c.z - p.wz) < 11), goal = p.ends[1 - p.side], waiting = p.rest > 0 || (!p.going && !free);
-      p.still = waiting; if (p.rest > 0) p.rest -= dt; else if (p.going || free) { p.going = true; const d = goal - p.x, m = p.speed * 1.25 * dt; if (Math.abs(d) <= m) { p.x = goal; p.side = 1 - p.side; p.going = false; p.rest = 1 + roll() * 5; } else p.x += Math.sign(d) * m; p.step += dt * 11; p.face = Math.sign(d) || p.face; }
+      p.still = waiting; if (p.rest > 0) p.rest -= dt; else if (p.going || free) { p.going = true; const d = goal - p.x, m = p.speed * 1.25 * dt; p.gait += m * 2.9; if (Math.abs(d) <= m) { p.x = goal; p.side = 1 - p.side; p.going = false; p.rest = 1 + roll() * 5; } else p.x += Math.sign(d) * m; p.step += dt * 11; p.face = Math.sign(d) || p.face; }
       const [x, z] = rotate(p.k, [p.x, p.u]); p.wx = x; p.wz = z; const up = p.x > 14 || p.x < -10.7 ? CURB : 0; return [x, up, z, turn(p.k) + ((p.face ?? 1) > 0 ? 0 : Math.PI)];
     }
-    p.at += p.way * p.speed * dt; if (p.at > p.to) p.way = -1; if (p.at < p.from) p.way = 1; p.step += dt * 7;
+    p.at += p.way * p.speed * dt; p.gait += p.speed * dt * 4.8; if (p.at > p.to) p.way = -1; if (p.at < p.from) p.way = 1; p.step += dt * 7;
     const q = p.along ? [-10.7 - p.off, 14 + 1.5 + p.at] : [-10.7 - 1.5 - p.at, 14 + p.off], [x, z] = rotate(p.k, q); return [x, CURB, z, turn(p.k) + (p.along ? (p.way > 0 ? -Math.PI / 2 : Math.PI / 2) : (p.way > 0 ? Math.PI : 0))];
   }
 
-  const out = { sedan: [], mini: [], suv: [], van: [], truck: [], bus: [], ego: [], man: [] };
+  let guest = null;      // somebody who walks about here
+  const out = { sedan: [], mini: [], suv: [], van: [], truck: [], bus: [], ego: [], man: [] }; people.forEach((p, i) => { p.who = (i * 5 + 3) % PASSERS; p.gait = i * 1.7; p.look = p.hail = 0; }); lifts.forEach((l, n) => { out['h' + n] = []; l.forEach((_, m) => { out[`f${n}${m}`] = []; }); }); if (yard) Object.assign(out, yard.out);
+  /** `lives`: things the models know of, { what, at, a, … }. */
+  const settle = (lives, home = 0) => { for (const l of lives) if (l.what === 'keeper') people.push({ stay: l, who: l.who, home, tint: TINTS[Math.floor(Math.abs(l.at[0] * 7 + l.at[2] * 3)) % TINTS.length], gait: 0, look: 0, hail: 0, angle: l.a, face: l.a, goal: l.a, rest: 3 }); if (!home) yard?.add(lives); };
+  /** Who lives in house `no`; null: it is closed again. */
+  const move = (no, lives) => { for (let i = people.length - 1; i >= 0; i--) if (people[i].home === no) people.splice(i, 1); if (lives) settle(lives, no); };
   const api = {
-    cars, signals, out, get phase() { return phase; }, get clock() { return clock; }, get want() { return want; }, set hold(v) { hold = v; }, set hurry(v) { hurry = v; }, /** All lights stay red once the current turn is over. */ set quiet(v) { quiet = v; }, /** Our car is on its way and no other of its kind comes. */ set away(v) { away = v; }, /** Let the left turns go next. */ cue() { cue = true; },
+    cars, signals, out, yard, settle, move, /** Somebody on foot, { x, z } or null: cars stop for them. */ set walker(v) { guest = v; }, get people() { return people; }, get phase() { return phase; }, get clock() { return clock; }, get want() { return want; }, set hold(v) { hold = v; }, set hurry(v) { hurry = v; }, /** All lights stay red once the current turn is over. */ set quiet(v) { quiet = v; }, /** Our car is on its way and no other of its kind comes. */ set away(v) { away = v; }, /** Let the left turns go next. */ cue() { cue = true; },
     get ego() { return cars.find(c => c.tag === 1); }, get mate() { return cars.find(c => c.tag === 2); },
     /** Where the car beside us is heading: 0 there is none, 1 the first exit lane, 2 the middle one. */
     set want(w) { if (w === want) return; want = w; const m = cars.find(c => c.tag === 2); if (m && m.s < stop + 1) { if (!w) { cars.splice(cars.indexOf(m), 1); for (const c of cars.slice()) if (c.k === 0 && c.i === 1 && c.s < stop + 1) cars.splice(cars.indexOf(c), 1); } else { m.j = w; m.path = left(0, 1, w); } } },
@@ -101,7 +121,9 @@ export function createTraffic() {
       for (const c of cars) { if (!c.led) push(c, dt); if (c.tag === 1 && c.s > stop + 20 && !c.led) c.tag = 3; if (c.tag === 2 && c.s > stop + 20) c.tag = 0; } for (let n = cars.length - 1; n >= 0; n--) if (cars[n].s > cars[n].path.length - 6) cars.splice(n, 1);
       for (const k in out) out[k].length = 0;
       for (const c of cars) { const [x, z, cs, sn] = c.path.pose(c.s, c.kind === 'bus' ? 3 : 1.35); c.x = x; c.z = z; c.c = cs; c.n = sn; const grown = Math.min(1, (HALF - Math.max(Math.abs(x), Math.abs(z))) / (c.size / 2 + 0.1)); if (grown > 0.02) out[c.body].push(x, 0, z, grown, cs, sn, c.brake, 0, ...c.tint, c.tag); }
-      for (const p of people) { const [x, y, z, a] = walk(p, dt); out.man.push(x, y + (p.still ? 0 : Math.abs(Math.sin(p.step)) * 0.05), z, 1, Math.cos(a), Math.sin(a), 0, 0, ...p.tint, 0); }
+      for (const p of people) { const [x, y, z, b] = walk(p, dt), a = greet(p, x, z, b, dt); out.man.push(x, y, z, 1, Math.cos(a), Math.sin(a), 0, 0, ...p.tint, 0);
+        const m = p.met ? (p.hail > 0.35 && p.hail < 2 ? WAVE + (Math.floor(p.hail * 3.4) % 2) : STAND) : p.still ? STAND : Math.floor((p.gait / TAU) * STEPS) % STEPS, c = p.who, b_ = a + glance(p, x, z, a, dt), in_ = p.home ? -1 : 0; out[`f${c}${m}`].push(x, y, z, 1, Math.cos(a), Math.sin(a), in_, 0, ...p.tint, 0); out['h' + c].push(x, y + lifts[c][m], z, 1, Math.cos(b_), Math.sin(b_), in_, 0, ...p.tint, 0); }      // -1: under a roof
+      yard?.step(dt, guest, out.man);
     },
   };
   return api;
