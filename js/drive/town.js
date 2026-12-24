@@ -1,6 +1,7 @@
 // The junction as a finished model: five houses with their shops, a park, the streets and everything that stands in them.
 // Measures are in plan.js. x points east, z south, y up, in metres.
 import { Kit, dice } from './kit.js';
+import { rockets } from './spells.js';
 import { Green, HABIT } from './green.js';
 import { workshop, DARK, GOLD } from './parts.js';
 import { houses, dormers, PLACES } from './houses.js';
@@ -81,7 +82,7 @@ export function buildTown() {
   g.litter(700, q => { const a = Math.floor(q() * 4), u = -WEST + q() * (WEST + EAST), v = EAST + q() * (HALF - EAST), t = turn(a), c = Math.cos(t), s = Math.sin(t), e = Math.min(u + WEST, EAST - u); return e < 0.9 || q() < 0.10 ? [u * c + v * s, -u * s + v * c] : null; }, 0.02, { size: 0.075 }); g.litter(260, q => { const u = q() < 0.5 ? 13.98 - q() * 0.7 : 14 + q() * 6, v = 15 + q() * 24; return [u, v]; }, 0.02, { size: 0.07 });
 
   /* ---- the ground it all stands on ---- */
-  let rock; say('slab', () => { rock = isle(k, g, P, roll); }); k.later(() => dormers(k, g)); say('plain sides', () => k.finish());
+  let rock; say('slab', () => { rock = isle(k, g, P, roll); }); say('rockets', () => k.at(26.35, 13.08, 26.45, 0.42, () => rockets(k))); k.later(() => dormers(k, g)); say('plain sides', () => k.finish());
 
   return { mesh: k.data(), greens: g.data(), lamps: S.lampSpots, glows: S.glows, clocks: H.clocks, holes: k.holes, spots: k.spots, lives: k.lives, rock };
 }

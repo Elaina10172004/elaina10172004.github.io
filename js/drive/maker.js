@@ -9,12 +9,19 @@ import { loadDolls } from './dolls.js';
 import { buildCity, furnish } from './city.js';
 import { relief } from './relief.js';
 
+/** Where all the lamps are, bulbs on a line as well as lanterns: [x, y, z, how large] each. */
+function shining(m) {
+  const heaps = new Map(), key = (x, y, z) => (Math.round(x) + 64) * 40000 + (Math.round(y) + 64) * 200 + Math.round(z) + 100, S = 3; for (let i = 0; i < m.n; i++) { if (m.dir[i * 4 + 3] !== 4) continue; const x = m.pos[i * 3], y = m.pos[i * 3 + 1], z = m.pos[i * 3 + 2], k = key(x * S, y * S, z * S); let h = heaps.get(k); if (!h) heaps.set(k, h = [0, 0, 0, 0, x, y, z, x, y, z]); h[0] += x; h[1] += y; h[2] += z; h[3]++; for (let e = 0, v = [x, y, z]; e < 3; e++) { h[4 + e] = Math.min(h[4 + e], v[e]); h[7 + e] = Math.max(h[7 + e], v[e]); } }
+  const all = [...heaps.values()], out = []; while (all.length) { const h = all.pop(); for (let i = all.length; i--;) { const g = all[i]; if (Math.hypot(h[0] / h[3] - g[0] / g[3], h[1] / h[3] - g[1] / g[3], h[2] / h[3] - g[2] / g[3]) > 0.36) continue; for (let e = 0; e < 4; e++) h[e] += g[e]; for (let e = 0; e < 3; e++) { h[4 + e] = Math.min(h[4 + e], g[4 + e]); h[7 + e] = Math.max(h[7 + e], g[7 + e]); } all.splice(i, 1); } out.push(h[0] / h[3], h[1] / h[3], h[2] / h[3], Math.hypot(h[7] - h[4], h[8] - h[5], h[9] - h[6]) / 2); }
+  return new Float32Array(out);
+}
+
 export async function make(dollsUrl) {
-  const dolls = await loadDolls(dollsUrl), town = buildTown(); town.relief = relief(town.mesh);
+  const dolls = await loadDolls(dollsUrl), town = buildTown(); town.relief = relief(town.mesh); town.shine = shining(town.mesh);
   const net = buildCity(); return { town, dolls, cars: { ...Object.fromEntries(['sedan', 'mini', 'suv', 'van', 'truck'].map(k => [k, buildCar(k)])), bus: buildBus() }, folk: buildFolk(), yard: buildYard(), net, city: furnish(net) };
 }
 /** What is still missing of the town, to be made when there is time for it. */
-const back = ({ rock, relief: { high, low } }) => { const map = { high: high.slice(), low: low.slice() }; return () => { const b = buildBacks(rock); b.relief = relief(b.mesh, map); return b; }; };
+const back = ({ rock, relief: { high, low } }) => { const map = { high: high.slice(), low: low.slice() }; return () => { const b = buildBacks(rock); b.relief = relief(b.mesh, map); b.shine = shining(b.mesh); return b; }; };
 /** What somebody on foot can stand on or run into: a copy, since the models themselves go to the page. */
 const solid = m => { const wet = new Uint8Array(m.n); for (let i = 0; i < m.n; i++) wet[i] = m.dir[i * 4 + 3] === 14 ? 1 : 0; return { pos: m.pos.slice(), idx: m.idx.slice(0, m.front), shuts: m.shuts, end: m.front, wet }; };
 /** The same as a part for tread(); house number `no` is open: what closes it is left out. */

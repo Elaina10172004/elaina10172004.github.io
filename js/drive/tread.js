@@ -1,8 +1,9 @@
 // Where one can walk. The model is cut into thin columns; every place in them where somebody can stand is kept with its height, the room above it and the
-// way to the next obstacle. That is all it takes to climb stairs, to go round a table and not to fall off the island.
-const ROOM = 1.3, STEP = 0.29, NEAR = 0.05;
+// way to the next obstacle. That is all it takes to climb stairs, to go round a table and not to fall off the island. For somebody who jumps or flies there is a
+// second list: all the air in every column, with what is under it and above it, be it a floor, a table, a roof or nothing at all.
+const ROOM = 1.3, STEP = 0.29, NEAR = 0.05, LOW = 0.9, FINE = 200, SKY = 32767;      // LOW: less air than that is of no use to anybody; FINE: heights in the second list, parts of a metre
 
-/** `area`: { x, z, w, d, c }: corner, size and cell in metres. `parts`: [{ pos, idx, runs: [[from, to, kind]…], wet }…], runs in indices; kind 2 is what one may stand on, 1 only things that stand about. `wet(point)`: not to be stood on. */
+/** `area`: { x, z, w, d, c }: corner, size and cell in metres. `parts`: [{ pos, idx, runs: [[from, to, kind]…], wet }…], runs in indices; kind 2 is what one may stand on, 1 only things that stand about. `wet(point)`: water, not to be stood on. */
 export function tread({ x, z, w, d, c }, parts, { tidy = 0 } = {}) {
   const nx = Math.ceil(w / c), nz = Math.ceil(d / c), head = new Int32Array(nx * nz).fill(-1); let most = 1 << 19, lo = new Float32Array(most), hi = new Float32Array(most), kind = new Uint8Array(most), next = new Int32Array(most), n = 0, spare = -1;
   const add = (i, a, b, k) => {
@@ -17,7 +18,7 @@ export function tread({ x, z, w, d, c }, parts, { tidy = 0 } = {}) {
   for (const { pos, idx, runs, wet } of parts) for (const [from, to, sort] of runs) for (let t = from; t < to; t += 3) {
     const i = idx[t] * 3, j = idx[t + 1] * 3, k = idx[t + 2] * 3, ax = pos[i] - x, ay = pos[i + 1], az = pos[i + 2] - z, bx = pos[j] - x, by = pos[j + 1], bz = pos[j + 2] - z, cx = pos[k] - x, cy = pos[k + 1], cz = pos[k + 2] - z;
     const ix0 = Math.floor(Math.min(ax, bx, cx) / c), ix1 = Math.floor(Math.max(ax, bx, cx) / c), iz0 = Math.floor(Math.min(az, bz, cz) / c), iz1 = Math.floor(Math.max(az, bz, cz) / c); if (ix1 < 0 || iz1 < 0 || ix0 >= nx || iz0 >= nz) continue;
-    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az, X = uy * vz - uz * vy, Y = uz * vx - ux * vz, Z = ux * vy - uy * vx, l = Math.sqrt(X * X + Y * Y + Z * Z), flat = Y > 0.57 * l && l > 0 && !(wet && wet(idx[t])) ? sort : 0;
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az, X = uy * vz - uz * vy, Y = uz * vx - ux * vz, Z = ux * vy - uy * vx, l = Math.sqrt(X * X + Y * Y + Z * Z), flat = !(Y > 0.57 * l && l > 0) ? 0 : wet && wet(idx[t]) ? 1 : sort * 2;      /* 0 too steep, 1 water, 2 things, 4 floors */
     if (ix0 === ix1 && iz0 === iz1) { add(iz0 * nx + ix0, Math.min(ay, by, cy), Math.max(ay, by, cy), flat); continue; }
     A[0] = ax; A[1] = ay; A[2] = az; A[3] = bx; A[4] = by; A[5] = bz; A[6] = cx; A[7] = cy; A[8] = cz;
     for (let iz = Math.max(0, iz0); iz <= Math.min(nz - 1, iz1); iz++) {
@@ -27,8 +28,8 @@ export function tread({ x, z, w, d, c }, parts, { tidy = 0 } = {}) {
     }
   }
   /* the places where one can stand */
-  const start = new Uint32Array(nx * nz + 1); let many = 0; for (let i = 0; i < nx * nz; i++) { start[i] = many; for (let q = head[i]; q >= 0; q = next[q]) if (kind[q] === 2 && (next[q] < 0 || lo[next[q]] - hi[q] >= ROOM)) many++; } start[nx * nz] = many;
-  const y = new Float32Array(many), up = new Uint8Array(many), con = new Int32Array(many * 4).fill(-1); for (let i = 0, e = 0; i < nx * nz; i++) for (let q = head[i]; q >= 0; q = next[q]) if (kind[q] === 2 && (next[q] < 0 || lo[next[q]] - hi[q] >= ROOM)) { y[e] = hi[q]; up[e++] = next[q] < 0 ? 255 : Math.min(255, Math.floor((lo[next[q]] - hi[q]) * 50)); }
+  const start = new Uint32Array(nx * nz + 1); let many = 0; for (let i = 0; i < nx * nz; i++) { start[i] = many; for (let q = head[i]; q >= 0; q = next[q]) if (kind[q] === 4 && (next[q] < 0 || lo[next[q]] - hi[q] >= ROOM)) many++; } start[nx * nz] = many;
+  const y = new Float32Array(many), up = new Uint8Array(many), con = new Int32Array(many * 4).fill(-1); for (let i = 0, e = 0; i < nx * nz; i++) for (let q = head[i]; q >= 0; q = next[q]) if (kind[q] === 4 && (next[q] < 0 || lo[next[q]] - hi[q] >= ROOM)) { y[e] = hi[q]; up[e++] = next[q] < 0 ? 255 : Math.min(255, Math.floor((lo[next[q]] - hi[q]) * 50)); }
   const link = gone => { con.fill(-1); for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) { const i = iz * nx + ix; for (let e = start[i]; e < start[i + 1]; e++) { if (gone && gone[e]) continue; for (const [o, n_] of [[0, ix + 1 < nx ? i + 1 : -1], [1, iz + 1 < nz ? i + nx : -1]]) { if (n_ < 0) continue; let best = -1, near = STEP; for (let f = start[n_]; f < start[n_ + 1]; f++) { if (gone && gone[f]) continue; const g = Math.abs(y[f] - y[e]); if (g <= near && Math.min(y[f] + up[f] / 50, y[e] + up[e] / 50) - Math.max(y[f], y[e]) >= ROOM - 0.03) { near = g; best = f; } } if (best >= 0) { con[e * 4 + o] = best; if (con[best * 4 + o + 2] < 0) con[best * 4 + o + 2] = e; } } } } };
   link(null);
   if (tidy) {      // small things on the ground are not steps: whatever has only lower ground around it and hardly any room on top
@@ -40,13 +41,25 @@ export function tread({ x, z, w, d, c }, parts, { tidy = 0 } = {}) {
   for (let e = 0; e < many; e++) { if (!far[e]) continue; let v = far[e]; const a = W(e), b = N(e); if (a >= 0) { v = Math.min(v, far[a] + 3); const q = N(a); if (q >= 0) v = Math.min(v, far[q] + 4); } if (b >= 0) { v = Math.min(v, far[b] + 3); const q = O(b); if (q >= 0) v = Math.min(v, far[q] + 4); } far[e] = v; }
   for (let e = many - 1; e >= 0; e--) { if (!far[e]) continue; let v = far[e]; const a = O(e), b = S(e); if (a >= 0) { v = Math.min(v, far[a] + 3); const q = S(a); if (q >= 0) v = Math.min(v, far[q] + 4); } if (b >= 0) { v = Math.min(v, far[b] + 3); const q = W(b); if (q >= 0) v = Math.min(v, far[q] + 4); } far[e] = v; }
   const wide = new Uint8Array(many); for (let e = 0; e < many; e++) wide[e] = up[e] ? Math.min(255, Math.round((far[e] / 3 + 0.5) * c * 100)) : 0;      // centimetres
-  return { x, z, c, nx, nz, start, y, up, wide };
+  /* and all the air: [from, to] each, from below upwards. The last bit of `from` tells water */
+  const above = new Uint32Array(nx * nz + 1), high = v => Math.max(-SKY, Math.min(SKY, Math.round(v * FINE))); let airs = 0; for (let i = 0; i < nx * nz; i++) { above[i] = airs++; for (let q = head[i]; q >= 0; q = next[q]) if (next[q] < 0 || lo[next[q]] - hi[q] >= LOW) airs++; } above[nx * nz] = airs;
+  const air = new Int16Array(airs * 2); for (let i = 0, e = 0; i < nx * nz; i++) { air[e++] = -SKY - 1; air[e++] = head[i] < 0 ? SKY : high(lo[head[i]]); for (let q = head[i]; q >= 0; q = next[q]) if (next[q] < 0 || lo[next[q]] - hi[q] >= LOW) { air[e++] = high(hi[q]) & ~1 | (kind[q] === 1 ? 1 : 0); air[e++] = next[q] < 0 ? SKY : high(lo[next[q]]); } }
+  return { x, z, c, nx, nz, start, y, up, wide, above, air };
 }
 
 /** The same as something to ask. */
 export class Ground {
   constructor(t) { Object.assign(this, t); }
   covers(x, z, edge = 0) { return x >= this.x + edge && z >= this.z + edge && x < this.x + this.nx * this.c - edge && z < this.z + this.nz * this.c - edge; }
+  /** What is under and above a body `h` high and `r` wide with its feet at `y`, who gets over whatever is no higher than `lift`: { base, roof, wet }, or null where there is no room for it. Where there is nothing at all it is −Infinity and Infinity. */
+  space(x, z, y, lift, h, r, out = {}) {
+    const { c, nx, nz, above, air } = this, u = (x - this.x) / c, w = (z - this.z) / c, k = r / c, most = (y + lift) * FINE + 1, tall = h * FINE, foot = y * FINE; let base = -SKY - 1, roof = SKY, wet = 0;
+    for (let iz = Math.floor(w - k), z1 = Math.floor(w + k); iz <= z1; iz++) { if (iz < 0 || iz >= nz) continue; const dz = Math.max(iz - w, 0, w - iz - 1); for (let ix = Math.floor(u - k), x1 = Math.floor(u + k); ix <= x1; ix++) {
+      if (ix < 0 || ix >= nx) continue; const dx = Math.max(ix - u, 0, u - ix - 1); if (dx * dx + dz * dz > k * k) continue;
+      const i = iz * nx + ix; let e = above[i + 1] - 1; const first = above[i]; while (e > first && air[e * 2] > most) e--; const b = air[e * 2], t = air[e * 2 + 1]; if (t - Math.max(b, foot) < tall) return null; if (b > base) { base = b; wet = b & 1; } if (t < roof) roof = t;
+    } }
+    out.base = base < -SKY ? -Infinity : base / FINE; out.roof = roof === SKY ? Infinity : roof / FINE; out.wet = base > -SKY && !!wet; return out;
+  }
   /** The place in that column whose height is closest to `y`, −1 if there is none within `most`. */
   find(ix, iz, y, most = 0.5) { if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) return -1; const i = iz * this.nx + ix; let best = -1; for (let e = this.start[i]; e < this.start[i + 1]; e++) { const g = Math.abs(this.y[e] - y); if (g < most && this.up[e]) { most = g; best = e; } } return best; }
   /** What it is like there: { y, up, free, gx, gz }: height of the ground, room above it, way to the next obstacle and the direction away from it. Null where nobody can stand. */

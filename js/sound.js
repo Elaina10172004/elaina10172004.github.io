@@ -3,6 +3,8 @@
 const pitch = n => 440 * 2 ** ((n - 69) / 12), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** J. S. Bach, Prelude in C: a bar every time somebody touches a piano. */
 const PRELUDE = [[60, 64, 67, 72, 76], [60, 62, 69, 74, 77], [59, 62, 67, 74, 77], [60, 64, 67, 72, 76], [60, 64, 69, 76, 81], [60, 62, 66, 69, 74], [59, 62, 67, 74, 79], [59, 60, 64, 67, 72], [57, 60, 64, 67, 72], [50, 57, 62, 66, 72], [55, 59, 62, 67, 71]];
+/** Fireworks are heard from afar: the distance at which something is half as loud, compared with what one touches. */
+const FAR = { gong: 15, boom: 13, crackle: 11, whistle: 6, fuse: 1.6, ting: 2.6, found: 2, mount: 2 };
 /** Erik Satie, the first Gymnopédie, for the gramophones: melody [beat, note, beats], over a bass and a chord in every bar. */
 const WALTZ = { beat: 0.80, long: 36, song: [[13, 78, 1], [14, 81, 1], [15, 79, 1], [16, 78, 1], [17, 73, 1], [18, 71, 1], [19, 73, 1], [20, 74, 1], [21, 69, 3], [24, 66, 8]], low: [[43, 59, 62, 66], [38, 57, 61, 66]] };
 
@@ -22,10 +24,11 @@ export function createSounds() {
     try { a = new Audio(url); a.play().then(look, () => done(true)); } catch { done(true); }
   };
   /** A way to the ear from a place in the world. */
-  const from = p => { const g = ctx.createGain(), pan = ctx.createStereoPanner?.(); if (pan) g.connect(pan).connect(all); else g.connect(all); g.connect(hall); const way = { in: g, set() { if (!ear || !p) return; const dx = p[0] - ear.eye[0], dy = p[1] - ear.eye[1], dz = p[2] - ear.eye[2], d = Math.hypot(dx, dy * 1.6, dz), side = d > 0.05 ? (dx * Math.sin(ear.yaw) + dz * Math.cos(ear.yaw)) / d : 0; g.gain.value = 1 / (1 + d * d / 7); if (pan) pan.pan.value = clamp(side * 0.75, -0.8, 0.8); } }; way.set(); return way; };
+  const from = (p, far = 1) => { const g = ctx.createGain(), pan = ctx.createStereoPanner?.(); if (pan) g.connect(pan).connect(all); else g.connect(all); g.connect(hall); const way = { in: g, set() { if (!ear || !p) return; const dx = p[0] - ear.eye[0], dy = p[1] - ear.eye[1], dz = p[2] - ear.eye[2], d = Math.hypot(dx, dy * 1.6, dz), side = d > 0.05 ? (dx * Math.sin(ear.yaw) + dz * Math.cos(ear.yaw)) / d : 0; g.gain.value = 1 / (1 + d * d / (7 * far * far)); if (pan) pan.pan.value = clamp(side * 0.75, -0.8, 0.8); } }; way.set(); return way; };
   const swell = (t, much, rise, long) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, much), t + rise); g.gain.exponentialRampToValueAtTime(0.0001, t + rise + long); return g; };
   const tone = (to, f, t, { much = 0.2, rise = 0.004, long = 0.5, type = 'sine', bend = 1, shake = 0 } = {}) => { const o = ctx.createOscillator(), g = swell(t, much, rise, long); o.type = type; o.frequency.setValueAtTime(f, t); if (bend !== 1) o.frequency.exponentialRampToValueAtTime(f * bend, t + rise + long * 0.8); if (shake) { const l = ctx.createOscillator(), a = ctx.createGain(); l.frequency.value = shake; a.gain.value = f * 0.012; l.connect(a).connect(o.frequency); l.start(t); l.stop(t + rise + long + 0.1); } o.connect(g).connect(to); o.start(t); o.stop(t + rise + long + 0.05); };
-  let grit = null; const hiss = (to, t, { much = 0.2, rise = 0.01, long = 0.3, type = 'bandpass', f = 900, q = 1, bend = 1 } = {}) => { if (!grit) { const n = ctx.sampleRate; grit = ctx.createBuffer(1, n, n); const d = grit.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; } const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = swell(t, much, rise, long); s.buffer = grit; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (bend !== 1) b.frequency.exponentialRampToValueAtTime(f * bend, t + rise + long); s.connect(b).connect(g).connect(to); s.start(t, Math.random() * 0.8); s.stop(t + rise + long + 0.05); };
+  let grit = null; const sand = () => { if (!grit) { const n = ctx.sampleRate; grit = ctx.createBuffer(1, n, n); const d = grit.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; } return grit; };
+  const hiss = (to, t, { much = 0.2, rise = 0.01, long = 0.3, type = 'bandpass', f = 900, q = 1, bend = 1 } = {}) => { const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = swell(t, much, rise, long); s.buffer = sand(); s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (bend !== 1) b.frequency.exponentialRampToValueAtTime(f * bend, t + rise + long); s.connect(b).connect(g).connect(to); s.start(t, Math.random() * 0.8); s.stop(t + rise + long + 0.05); };
   const bell = (to, f, t, much = 0.16, long = 1.6) => [1, 2.76, 5.4, 8.9].forEach((k, i) => tone(to, f * k, t, { much: much / (1 + i * 1.7), long: long / (1 + i * 0.9), rise: 0.002 }));
   const string = (to, n, t, much = 0.17, long = 1.5) => { const f = pitch(n); [1, 2, 3, 4.01].forEach((k, i) => tone(to, f * k, t, { much: much / (1 + i * i * 1.3), long: long / (1 + i * 0.7), rise: 0.003, type: i ? 'sine' : 'triangle' })); };
 
@@ -62,6 +65,27 @@ export function createSounds() {
     lick: (o, t) => { hiss(o, t, { f: 1700, q: 2.2, long: 0.13, much: 0.05, rise: 0.05, bend: 1.5 }); tone(o, 310, t + 0.14, { much: 0.045, long: 0.05, bend: 1.8 }); },
     crunch: (o, t) => { for (let i = 0; i < 9; i++) hiss(o, t + i * 0.045 + Math.random() * 0.03, { f: 2100 + Math.random() * 1700, q: 3, long: 0.022, much: 0.16 * (1 - i / 14) }); },
     honk: (o, t) => { for (const d of [0, 0.22]) for (const f of [392, 494]) tone(o, f, t + d, { type: 'square', much: 0.028, long: 0.13, rise: 0.015 }); },
+    /* on her feet, in the water, in the air */
+    hop: (o, t) => hiss(o, t, { f: 480, q: 0.7, long: 0.08, much: 0.07, type: 'lowpass', rise: 0.02 }),
+    step: (o, t, { fast, inside, small }) => { const k = fast ? 3 : 2; if (small) { hiss(o, t, { f: 2600 * (0.85 + 0.3 * Math.random()), q: 2.2, long: 0.016, much: 0.034 * k }); tone(o, 620 * (0.9 + 0.2 * Math.random()), t, { much: 0.010 * k, long: 0.03, bend: 0.8 }); return; } hiss(o, t, { f: (inside ? 190 : 300) * (0.9 + 0.2 * Math.random()), q: 0.9, long: 0.05, much: 0.055 * k, type: 'lowpass' }); hiss(o, t + 0.012, { f: (inside ? 1100 : 2100) * (0.85 + 0.3 * Math.random()), q: 1.2, long: 0.03, much: 0.010 * k }); },
+    land: (o, t, { hard = 0.3, inside }) => { hiss(o, t, { f: inside ? 210 : 320, q: 0.9, long: 0.09 + 0.08 * hard, much: 0.12 + 0.34 * hard, type: 'lowpass' }); tone(o, inside ? 118 : 82, t, { much: 0.05 + 0.16 * hard, long: 0.10, bend: 0.68 }); },
+    splash: (o, t) => { hiss(o, t, { f: 1300, q: 0.5, long: 0.55, much: 0.24, rise: 0.02, bend: 0.55 }); for (let i = 0; i < 9; i++) tone(o, 380 + Math.random() * 800, t + 0.08 + Math.random() * 0.6, { much: 0.03, long: 0.06, bend: 1.8 }); },
+    wade: (o, t) => { hiss(o, t, { f: 950, q: 0.7, long: 0.24, much: 0.055, rise: 0.06, bend: 1.5 }); for (let i = 0; i < 3; i++) tone(o, 460 + Math.random() * 500, t + 0.06 + Math.random() * 0.2, { much: 0.018, long: 0.05, bend: 1.7 }); },
+    cloud: (o, t) => { hiss(o, t, { f: 420, q: 0.5, long: 1.7, much: 0.14, rise: 0.5, bend: 2 }); [76, 79, 83, 88].forEach((k, i) => tone(o, pitch(k), t + 0.35 + i * 0.13, { much: 0.035, long: 1.4, rise: 0.05 })); },
+    catch: (o, t) => { hiss(o, t, { f: 380, q: 0.7, long: 0.55, much: 0.22, rise: 0.10, bend: 3.4 }); [79, 84, 88].forEach((k, i) => bell(o, pitch(k), t + 0.10 + i * 0.07, 0.05, 1.0)); },
+    mount: (o, t) => { hiss(o, t, { f: 340, q: 0.7, long: 0.5, much: 0.16, rise: 0.14, bend: 3 }); [81, 88].forEach((k, i) => bell(o, pitch(k), t + 0.08 + i * 0.08, 0.04, 0.8)); },
+    found: (o, t) => { [72, 76, 79, 84, 88, 91, 96].forEach((k, i) => { string(o, k, t + i * 0.075, 0.10, 1.6); bell(o, pitch(k + 12), t + i * 0.075 + 0.02, 0.022, 1.1); }); [84, 88, 91].forEach(k => tone(o, pitch(k), t + 0.62, { much: 0.04, long: 2.2, rise: 0.12, shake: 5 })); },
+    ting: (o, t) => [[100, 0], [107, 0.075]].forEach(([k, d]) => tone(o, pitch(k), t + d, { much: 0.045, long: 0.8, rise: 0.003 })),
+    /* up in the tower, on the alchemist's table and in the attic */
+    gong: (o, t, { much = 1 }) => { much *= 0.44; for (const [f, m, l] of [[98, 0.34, 6.5], [196, 0.30, 4.8], [235, 0.20, 3.8], [294, 0.10, 3], [392, 0.17, 3.2], [523, 0.06, 2], [588, 0.09, 1.7], [784, 0.05, 1.2], [1046, 0.035, 0.8]]) { tone(o, f, t, { much: m * much, long: l, rise: 0.003 }); tone(o, f * 1.0035, t, { much: m * much * 0.5, long: l * 0.9, rise: 0.003 }); } hiss(o, t, { f: 1500, q: 0.8, long: 0.05, much: 0.22 * much }); },
+    potion: (o, t) => { for (let i = 0; i < 3; i++) { tone(o, 330 - i * 26, t + i * 0.17, { much: 0.11, long: 0.075, bend: 0.62 }); hiss(o, t + i * 0.17, { f: 700, q: 3, long: 0.05, much: 0.06 }); } [96, 93, 91, 88, 86, 84, 81, 79, 76, 74, 72, 69, 67].forEach((k, i) => bell(o, pitch(k), t + 0.55 + i * 0.052, 0.034, 0.6)); tone(o, 1500, t + 0.55, { much: 0.03, long: 0.8, bend: 0.28, rise: 0.05, shake: 9 }); },
+    grow: (o, t) => { [60, 64, 67, 72, 76, 79, 84, 88].forEach((k, i) => bell(o, pitch(k), t + i * 0.062, 0.036, 0.8)); tone(o, 260, t, { much: 0.035, long: 0.7, bend: 3.2, rise: 0.05, shake: 8 }); },
+    dive: (o, t) => { hiss(o, t, { f: 260, q: 0.6, long: 0.9, much: 0.30, rise: 0.85, bend: 4.5 }); [67, 72, 76, 79, 83, 88, 91].forEach((k, i) => tone(o, pitch(k), t + 0.12 * i, { much: 0.034, long: 1.5, rise: 0.10, shake: 4 })); },
+    /* on the roof */
+    fuse: (o, t) => { hiss(o, t, { f: 5200, q: 0.8, long: 0.86, much: 0.09, rise: 0.05 }); for (let i = 0; i < 12; i++) hiss(o, t + Math.random() * 0.85, { f: 2600 + Math.random() * 2600, q: 4, long: 0.014, much: 0.12 }); },
+    whistle: (o, t) => { tone(o, 620, t, { much: 0.075, long: 1.3, rise: 0.06, bend: 3.1, shake: 21 }); hiss(o, t, { f: 1500, q: 0.8, long: 1.15, much: 0.20, rise: 0.02, bend: 1.9 }); hiss(o, t, { f: 300, q: 0.8, long: 0.25, much: 0.30, type: 'lowpass' }); },
+    boom: (o, t, { big = 1 }) => { big *= 1.6; hiss(o, t, { f: 1100, q: 0.5, long: 0.09, much: 0.34 }); tone(o, 74, t, { much: 0.62 * big, long: 0.42, bend: 0.46, rise: 0.003 }); hiss(o, t, { f: 170, q: 0.7, long: 0.85, much: 1.1 * big, type: 'lowpass', bend: 0.6 }); hiss(o, t + 0.12, { f: 330, q: 0.5, long: 1.9, much: 0.16 * big, type: 'lowpass', rise: 0.12, bend: 0.4 }); },
+    crackle: (o, t) => { for (let i = 0; i < 30; i++) hiss(o, t + Math.random() ** 1.3 * 0.95, { f: 2200 + Math.random() * 3200, q: 2.5, long: 0.018, much: 0.18 + 0.32 * Math.random() }); },
   };
   /** Things that go on until somebody touches them again: each gives the seconds until its next piece. */
   const GOING = {
@@ -69,15 +93,21 @@ export function createSounds() {
     train: (o, t, l) => { hiss(o, t, { f: l.i % 2 ? 900 : 1200, q: 2.5, long: 0.05, much: 0.06 }); if (l.i % 34 === 0) for (const f of [880, 1109]) tone(o, f, t, { much: 0.035, long: 0.35, rise: 0.04 }); return 0.17; },
   };
 
+  /** The wind past her ears while she flies. */
+  let gale = null, pull = 0; const blow = foot => {
+    const v = foot.v ? Math.hypot(...foot.v) : 0; if (!gale) { if (v < 0.5) return; const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = sand(); s.loop = true; b.type = 'bandpass'; b.Q.value = 0.7; b.frequency.value = 260; g.gain.value = 0; s.connect(b).connect(g).connect(all); s.start(); gale = { b, g }; }
+    if (++pull % 5) return; const t = ctx.currentTime; gale.g.gain.setTargetAtTime(v ? 0.02 + 0.0105 * v : 0, t, 0.22); gale.b.frequency.setTargetAtTime(230 + v * 38, t, 0.3);
+  };
+
   return {
     wake,
     /** Something has happened: { what, p, … }; `foot`: whose ears. */
     play(n, foot) {
       if (!ctx || ctx.state !== 'running') return; ear = foot; if (GOING[n.what]) { if (n.on && !loops.has(n.g)) loops.set(n.g, { what: n.what, way: from(n.p), next: ctx.currentTime + 0.15, i: 0 }); else if (!n.on && loops.has(n.g)) { loops.get(n.g).way.in.disconnect(); loops.delete(n.g); } if (n.what === 'music') NOTES.click(from(n.p).in, ctx.currentTime); return; }
-      const f = NOTES[n.what]; if (f) f(from(n.p).in, ctx.currentTime + 0.01, n);
+      const f = NOTES[n.what]; if (f) f(from(n.p, FAR[n.what]).in, ctx.currentTime + 0.01, n);
     },
     /** Once per picture: what is still playing, and from where it is heard now. */
-    hear(foot) { ear = foot; if (!ctx || !loops.size) return; for (const l of loops.values()) { l.way.set(); if (ctx.currentTime > l.next - 0.12) { if (l.next < ctx.currentTime) l.next = ctx.currentTime + 0.02; l.next += GOING[l.what](l.way.in, l.next, l); l.i++; } } },
+    hear(foot) { ear = foot; if (!ctx || ctx.state !== 'running') return; blow(foot); if (!loops.size) return; for (const l of loops.values()) { l.way.set(); if (ctx.currentTime > l.next - 0.12) { if (l.next < ctx.currentTime) l.next = ctx.currentTime + 0.02; l.next += GOING[l.what](l.way.in, l.next, l); l.i++; } } },
     /** Nobody is there any more. */
     hush() { if (ctx) all.gain.setTargetAtTime(0, ctx.currentTime, 0.25); },
   };

@@ -142,7 +142,7 @@ void main(){
 
 /* Ribbons on the road, soft shadows under cars, light cones, glows, and the plane itself. */
 const PATCH_VERT = HEAD + `layout(location = 0) in vec3 p; layout(location = 1) in vec2 uv; layout(location = 2) in vec4 tint; layout(location = 3) in float kind; uniform mat4 uView; out vec2 vU; out vec4 vC; out vec3 vP; flat out float vK; void main(){ vU = uv; vC = tint; vP = p; vK = kind; gl_Position = uView * vec4(p, 1); gl_Position.z -= (.00002 + .0004 * smoothstep(420., 900., gl_Position.w)) * gl_Position.w; }`;
-const PATCH_FRAG = HEAD + `in vec2 vU; in vec4 vC; in vec3 vP; flat in float vK; uniform float uTime; uniform vec4 uScan; out vec4 color;
+const PATCH_FRAG = HEAD + `in vec2 vU; in vec4 vC; in vec3 vP; flat in float vK; uniform float uTime; uniform vec3 uDay; uniform vec4 uScan; out vec4 color;
 ${NOISE}
 void main(){ float k = vK, a = 0.; vec2 u = vU;
   if (k < 5.5 && (k < 1.5 || k > 2.5) && max(abs(vP.x), abs(vP.z)) > ${HALF.toFixed(1)}) discard;
@@ -153,6 +153,12 @@ void main(){ float k = vK, a = 0.; vec2 u = vU;
   if (k < 4.5) { float r = length(u); a = smoothstep(1., .93, r) * smoothstep(.70, .78, r); color = vec4(vC.rgb, 1) * a * vC.a; return; }
   if (k < 5.5) { a = (1. - smoothstep(.0, 1., length(u))); color = vec4(vC.rgb, 1) * a * vC.a; return; }
   if (k < 6.5) { float r = length(u); a = pow(max(1. - r, 0.), 2.4) * .8 + pow(max(1. - r * 3.4, 0.), 2.) * .6; vec3 q = min(vC.rgb * a * vC.a, 1.); color = vec4(q, max(q.r, max(q.g, q.b))); return; }                    // glow
+  if (k > 11.5) {                                                                              // a cloud, heaped up from round ones and lit by the sun; what comes after the point tells the clouds apart
+    float s = floor((k - 12.) * 64. + .5), cover = 0., l = 0., top = -9.; vec2 q = vec2(u.x * 1.16, u.y * .92 + .06), w = vec2(noise(q * 2.7 + s * 3.7), noise(q * 2.7 + s * 3.7 + 19.)) * .56 + vec2(noise(q * 7.3 + s), noise(q * 7.3 + s + 27.)) * .30 + vec2(noise(q * 19. + s), noise(q * 19. + s + 41.)) * .14 - .5, p = q + w * vec2(.34, .30);
+    for (int i = 0; i < 11; i++) { float f = float(i), h = hash(vec2(s * .37 + 1.3, f * 1.7 + .7)), g = hash(vec2(f * 2.3 + 3.1, s * .53 + 2.9)), x = (f - 5.) / 5. * .80 + (h - .5) * .20, e = 1. - x * x * 1.15, r = (.13 + .23 * e) * (.74 + .5 * g); vec2 n = (p - vec2(x, -.34 + r * .7 + e * .44 * h)) / r; float d = dot(n, n); if (d > 1.) continue; float z = sqrt(1. - d), o = z * r + g * .30; if (o > top) { top = o; l = dot(vec3(n, z), uDay); } cover = max(cover, 1. - d); }
+    a = smoothstep(.0, .20, cover) * smoothstep(-.44, -.24, p.y + w.x * .20); if (a * vC.a < .004) discard;
+    float t = .52 + .48 * l - .34 * smoothstep(.10, -.42, p.y) + (noise(vec2(q.x * 5. + q.y * 2., q.y * 26.) + s) - .5) * .20; vec3 c = mix(vC.rgb * vec3(.60, .47, .82), vC.rgb * vec3(.95, .68, .80), smoothstep(.20, .36, t)); c = mix(c, vC.rgb * vec3(1., .90, .88), smoothstep(.46, .58, t)); color = vec4(min(mix(c, vC.rgb * 1.10 + .03, smoothstep(.74, .86, t)), 1.), 1) * a * vC.a; return; }
+if (k > 10.5) { float x = u.x, y = abs(u.y), w = mix(.12, 1., pow(x, .75)), body = smoothstep(w, w * .30, y) * x * sqrt(x), core = smoothstep(w * .46, 0., y) * smoothstep(.20, 1., x); a = min(body * .82 + core * .5, 1.) * smoothstep(1., .90, x + y * .10); vec3 q = min(mix(vC.rgb, vec3(1), core * .62) * a * vC.a, 1.); color = vec4(q, max(q.r, max(q.g, q.b))); return; }      // a trail of light, thin behind and brightest in front
   if (k > 9.5) { float w = (1. - u.x * u.x) * .46, d = abs(u.y); if (d > w) discard; color = vec4(min(vC.rgb * (d < .05 ? .82 : u.y > 0. ? 1.06 : .94), 1.), 1) * vC.a; return; }     // a leaf
   if (k > 8.5) { color = vec4(vC.rgb, 1) * step(length(u), 1.) * vC.a; return; }
   if (k > 7.5) { color = vec4(vC.rgb, 1) * step(pow(abs(u.x), .6) + pow(abs(u.y), .6), 1.) * vC.a; return; }
@@ -245,7 +251,7 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   let inside = false;                                                          // on the painter's own sheet the opacity says what is paint: nothing laid over it may change that, only bare paper does
   const over = (bare = false) => { gl.enable(gl.BLEND); if (inside) gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, bare ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE); else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }, opaque = () => { gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); };
   const screen = (p, set, test = false) => { gl.useProgram(p.p); set(p.u); if (!test) gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(bare); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); };
-  const patches = (s, from, to, scan) => { if (to > from) { gl.useProgram(patch.p); gl.uniformMatrix4fv(patch.u.uView, false, s.view); gl.uniform1f(patch.u.uTime, s.time); gl.uniform4fv(patch.u.uScan, scan); gl.bindVertexArray(patchVao); gl.drawArrays(gl.TRIANGLES, from / 10, (to - from) / 10); } };
+  const patches = (s, from, to, scan) => { if (to > from) { gl.useProgram(patch.p); gl.uniformMatrix4fv(patch.u.uView, false, s.view); gl.uniform1f(patch.u.uTime, s.time); gl.uniform4fv(patch.u.uScan, scan); if (s.right) { const d = s.mood.dir, [a, b] = [s.right, s.up]; gl.uniform3f(patch.u.uDay, a[0] * d[0] + a[1] * d[1] + a[2] * d[2], b[0] * d[0] + b[1] * d[1] + b[2] * d[2], (a[1] * b[2] - a[2] * b[1]) * d[0] + (a[2] * b[0] - a[0] * b[2]) * d[1] + (a[0] * b[1] - a[1] * b[0]) * d[2]); } gl.bindVertexArray(patchVao); gl.drawArrays(gl.TRIANGLES, from / 10, (to - from) / 10); } };
   /** The edges, bright where they can be seen and faint where they are hidden. */
   function wires(s, scan, hot, band = NONE, strength = s.wires) {
     if (!(strength > 0)) return;

@@ -1,6 +1,7 @@
 // What lives out of doors besides people and cars: pigeons that walk about, peck and fly up, two swings above the clouds, and the ice cream
 // she may carry in her hand. The shapes are made beforehand by a worker, `createYard` moves them.
 import { Kit, dice, tint } from './kit.js';
+import { buildSpells } from './spells.js';
 
 const TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), near = d => ((d % TAU) + 3 * Math.PI) % TAU - Math.PI, both = f => { f(1); f(-1); };
 
@@ -48,7 +49,7 @@ function treat(left) {
     own('cloth', '#fffaf4'); k.pipe([[-0.010, -0.072, 0.083], [-0.020, -0.092, 0.095], [-0.026, -0.104, 0.102]], t => 0.030 + 0.012 * t, 16, { w: 0 }); own('cloth', '#3a3466'); k.pipe([[-0.022, -0.098, 0.098], [-0.050, -0.160, 0.132], [-0.100, -0.250, 0.180], [-0.180, -0.380, 0.240]], t => 0.043 + 0.050 * t, 18, { w: 0 }); own('brass', '#e8b04a'); k.pipe([[-0.0225, -0.099, 0.0985], [-0.0255, -0.106, 0.1022]], 0.0455, 18, { w: 0 });
   }); return k.data();
 }
-export const buildYard = () => ({ b0: pigeon(0, null), b1: pigeon(1, null), b2: pigeon(2, null), b3: pigeon(0, 1.05), b4: pigeon(0, 0.22), b5: pigeon(0, -0.60), swing: swing(), i0: treat(0), i1: treat(1), i2: treat(2), i3: treat(3) });
+export const buildYard = () => ({ b0: pigeon(0, null), b1: pigeon(1, null), b2: pigeon(2, null), b3: pigeon(0, 1.05), b4: pigeon(0, 0.22), b5: pigeon(0, -0.60), swing: swing(), i0: treat(0), i1: treat(1), i2: treat(2), i3: treat(3), ...buildSpells() });
 
 /** Colours of the ice cream, one after the other. */
 const FLAVOURS = ['#ffa9bb', '#a9dcb4', '#a9b7f5', '#c99a76', '#ffcf73', '#c8a2ec'], light = s => [1, 3, 5].map(i => (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2);
@@ -62,7 +63,7 @@ export function createYard(lives = []) {
   /** Up and away: to one of the places where they like to be, not too close to whoever came. */
   function rise(b, who) {
     let best = null, least = 1e9; for (let i = 0; i < 9; i++) { const h = flock[Math.floor(roll() * flock.length)].home, x = h[0] + (roll() - 0.5) * 0.7, z = h[2] + (roll() - 0.5) * 0.7, away = Math.hypot(x - who.x, z - who.z), d = Math.hypot(x - b.x, z - b.z); if (away < 5 || d < 3) continue; const s = d + roll() * 14; if (s < least) { least = s; best = [x, h[1], z, d]; } }
-    if (!best) { b.scare = 0.4; return; } const [x, y, z, d] = best; b.fly = { t: 0, long: 0.8 + d / 6.2, from: [b.x, b.y, b.z], to: [x, y, z], high: Math.min(6, 1.3 + 0.17 * d) * (0.8 + 0.4 * roll()), side: (roll() - 0.5) * 0.34 }; b.scare = null; news.push({ what: 'flutter', p: [b.x, b.y, b.z] });
+    if (!best) { b.scare = 0.4; return; } const [x, y, z, d] = best; const up = who.far ? 2.1 : 1; b.fly = { t: 0, long: (0.8 + d / 6.2) * (up > 1 ? 1.5 : 1), from: [b.x, b.y, b.z], to: [x, y, z], high: Math.min(6, 1.3 + 0.17 * d) * (0.8 + 0.4 * roll()) * up, side: (roll() - 0.5) * 0.34 * up }; b.scare = null; news.push({ what: 'flutter', p: [b.x, b.y, b.z] });
   }
   function wing(b, dt) {
     const f = b.fly; f.t = Math.min(1, f.t + dt / f.long); const t = f.t, e = lerp(t, t * t * (3 - 2 * t), 0.6), s = Math.sin(Math.PI * t) * f.side, dx = f.to[0] - f.from[0], dz = f.to[2] - f.from[2], x = f.from[0] + dx * e - dz * s, z = f.from[2] + dz * e + dx * s, y = lerp(f.from[1], f.to[1], t) + f.high * Math.sin(Math.PI * t ** 0.74), vx = x - b.x, vy = y - b.y, vz = z - b.z, v = Math.hypot(vx, vz);
@@ -81,7 +82,7 @@ export function createYard(lives = []) {
     step(dt, guest, man) {
       clock += dt;
       for (const b of flock) {
-        let pose; if (b.fly) pose = wing(b, dt); else {
+        let pose; if (b.alarm > 0 && !b.fly && (b.alarm -= dt) <= 0) rise(b, { x: b.x, z: b.z, far: true }); if (b.fly) pose = wing(b, dt); else {
           let who = guest && Math.hypot(guest.x - b.x, guest.z - b.z) < (guest.fast ? 2.9 : 1.55) ? guest : null; if (!who) for (let i = 0; i < man.length; i += 12) if (Math.abs(man[i] - b.x) < 0.62 && Math.abs(man[i + 2] - b.z) < 0.62) { who = { x: man[i], z: man[i + 2] }; break; }
           if (who) { b.scare = (b.scare ?? roll() * 0.28) - dt; if (b.scare <= 0) rise(b, who); } else b.scare = null; pose = walk(b, dt);
         }
@@ -89,6 +90,7 @@ export function createYard(lives = []) {
       }
       swings.forEach((s, i) => { const n = Math.max(1, Math.ceil(dt / 0.02)), h = dt / n; for (let q = 0; q < n; q++) { s.v += (-(9.81 / ROPE) * Math.sin(s.now) - (s.load ? 0.10 : 0.22) * s.v + s.push + (s.load ? 0 : 0.045 * Math.sin(clock * 2.1 + i * 2) * Math.sin(clock * 0.31 + i))) * h; s.now += s.v * h; } out.swing.push(...s.at, 1, Math.cos(s.a), Math.sin(s.a), 0, s.now, 1, 1, 1, 0); });
     },
+    /** All of them take to the air, one after the other. */ startle() { for (const b of flock) b.alarm = 0.15 + roll() * 1.5; },
     /** What she carries: `n` its colour, `left` how much there is; `foot`: her eyes. Twelve numbers and the shape's name. */
     hand({ n, left, up = 1 }, { eye, yaw, pitch }, sway = 0) {
       const C = Math.cos(pitch), P = Math.sin(pitch), c = Math.cos(yaw), s = Math.sin(yaw), f = [c * C, P, -s * C], r = [s, 0, c], u = [-c * P, C, s * P], [a, b, d] = [0.40, 0.168 + 0.004 * Math.sin(sway), -0.150 - 0.26 * (1 - up) + 0.005 * Math.cos(sway * 2)];
