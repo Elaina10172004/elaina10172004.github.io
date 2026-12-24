@@ -83,7 +83,8 @@ void main(){ U = gl_FragCoord.xy / 512.; vec3 c = vec3(.5); float h = .5; vec2 f
   o = vec4(clamp(c, 0., 1.), h); }`;
 
 /** Paints the strokes and lays out the samples: `{ strokes, samples }` are textures. `fill()` paints the samples; the card needs a tenth of a second to get ready for that, so it is left to a moment when nobody minds. */
-export async function createSwatches(gl) {
+export async function createSwatches(gl, early = false) {
+  let asked = null, own = null, inside = null; const indoors = () => asked ??= programs(gl, [[FULL, INDOORS]]).then(([p]) => { own = p; }); if (early) indoors().catch(() => {});
   const [strokes, samples] = await programs(gl, [[FULL, STROKES], [FULL, SAMPLES]]), bare = gl.createVertexArray(), f = gl.createFramebuffer(), n = METRES.length;
   const make = (target, filter, wrap = gl.REPEAT) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(target, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter === gl.NEAREST ? filter : gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(target, k, v); return t; };
   const run = (p, size, set) => { gl.viewport(0, 0, size, size); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.useProgram(p.p); set?.(p.u); gl.bindVertexArray(bare); gl.drawArrays(gl.TRIANGLES, 0, 3); };
@@ -94,7 +95,7 @@ export async function createSwatches(gl) {
     const g = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, g); for (let i = from; i < to; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, b, 0, i); run(p, 512, u => gl.uniform1i(u.uKind, i)); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(g); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, b); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.bindVertexArray(null); gl.enable(gl.DEPTH_TEST); gl.deleteProgram(p.p);
   };
-  gl.deleteFramebuffer(f); let inside = null;
-  /** `rest` adds what is only seen indoors, once somebody is about to look there. */
-  return { strokes: a, samples: b, fill: () => lay(samples, 0, OUTSIDE), rest: () => (inside ??= programs(gl, [[FULL, INDOORS]]).then(([p]) => lay(p, OUTSIDE, n))) };
+  gl.deleteFramebuffer(f); const more = () => { if (own) lay(own, OUTSIDE, n); own = null; };
+  /** `rest` adds what is only seen indoors, once somebody is about to look there; with `early` its program is asked for at once, and if it is there by then `fill` does that as well. */
+  return { strokes: a, samples: b, fill: () => { lay(samples, 0, OUTSIDE); more(); }, rest: () => (inside ??= indoors().then(more)) };
 }

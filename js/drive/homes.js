@@ -26,10 +26,13 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
   const seen = (v, b) => { let out = 63; for (let i = 0; i < 8; i++) { const x = b[i & 1 ? 3 : 0], y = b[i & 2 ? 4 : 1], z = b[i & 4 ? 5 : 2], X = v[0] * x + v[4] * y + v[8] * z + v[12], Y = v[1] * x + v[5] * y + v[9] * z + v[13], Z = v[2] * x + v[6] * y + v[10] * z + v[14], W = v[3] * x + v[7] * y + v[11] * z + v[15]; let o = 0; if (X < -W) o |= 1; if (X > W) o |= 2; if (Y < -W) o |= 4; if (Y > W) o |= 8; if (Z < -W) o |= 16; if (Z > W) o |= 32; out &= o; if (!out) return true; } return false; };
 
   /* ---- furnishing ---- */
+  /** What the programs read about a house: how its doors stand, which lamps are lit. */
+  const book = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + painter.UNIT.state); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 256, 3); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); return t; };
+  /** A house of one triangle, for the rehearsal: whoever has drawn it has used everything once that rooms are drawn with. */
+  const model = () => { const state = book(), few = n => new Uint8Array(n), s = shells[0].m; return { no: 0, m: R.mesh({ pos: new Float32Array(9), dir: new Int8Array(12), col: few(12), uv: new Int16Array(6), look: few(12), more: few(12), idx: new Uint32Array([0, 1, 2]), t: 3, lin: new Float32Array(7), edges: 0 }, false), state, runs: [[0, 3]], glass: [[0, 3]], leaves: Object.assign(painter.greens({ data: few(28), n: 1, inside: true }), { state }), clear: 1, within: false, panes: [[s.vao, 0, 3, s.light]] }; };
   function* fit(h) {
     const r = h.data, later = [], m = R.mesh(r.mesh, false, later); yield; for (const _ of R.pour(later, 4 << 20)) yield; const { shuts, p, t, b } = r.mesh, q = shuts[1] ?? [t, 0, t, 0]; m.casts = [[0, q[0] + q[1]]];
-    const leaves = painter.greens({ ...r.greens, inside: true }), state = gl.createTexture(), S = new Float32Array(256 * 3 * 4); yield;
-    gl.activeTexture(gl.TEXTURE0 + painter.UNIT.state); gl.bindTexture(gl.TEXTURE_2D, state); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 256, 3); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    const leaves = painter.greens({ ...r.greens, inside: true }), S = new Float32Array(256 * 3 * 4); yield; const state = book();
     r.moves.forEach((v, i) => { if (!v) return; S.set([...v.at, 0], i * 4); S.set([...v.axis, 0], 1024 + i * 4); }); leaves.state = state;
     Object.assign(h, { m, leaves, state, S, box: r.box, glass: [[t + b, p], [q[2], q[3]]], moving: [q[0], q[1]], parts: r.moves.map((v, i) => v && { ...v, now: 0, aim: 0, v: 0 }), rooms: r.rooms.map(v => v && { ...v, box: [v.box[0], v.y - 0.3, v.box[1], v.box[2], v.top + (v.kind === 'attic' || v.kind === 'loft' || v.kind === 'longroom' || v.kind === 'studio' ? 3 : 0.3), v.box[3]], lamp: 0, mine: null, sun: v.sun, fire: true }), things: r.things, lamps: r.lamps, loose: r.loose, ground: r.ground ? new Ground(r.ground) : null });
     for (const g of r.things) if (g.kind === 'door' && g.moves && !g.out) { const a = AJAR(h.no, g.moves[0]); for (let i = g.moves[0]; i < g.moves[1]; i++) h.parts[i].aim = h.parts[i].now = h.parts[i].to * a; }
@@ -39,7 +42,7 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
   }
   function drop(h) { if (h.stage === 2) { h.data = null; h.stage = 0; return; } live(h.no, null); painter.drop(h.m, h.leaves); if (h.state) gl.deleteTexture(h.state); Object.assign(h, { m: null, leaves: null, state: null, S: null, data: null, parts: null, rooms: null, things: null, lamps: null, ground: null, stage: 0, clear: 0 }); }
   /** One more piece of the work, if there is any. */
-  function work() { if (job) { if (job.next().done) job = null; return true; } const h = homes.find(q => q.stage === 2); if (!h) return false; if (!painter.rooms) { painter.furnish(); return true; } job = fit(h); return true; }
+  function work() { if (job) { if (job.next().done) job = null; return true; } const h = homes.find(q => q.stage === 2); if (!h) return false; if (!painter.furnished) { painter.furnish(); return true; } job = fit(h); return true; }
 
   /* ---- light and what moves ---- */
   let light = { dusk: 0, dir: [0, 1, 0], up: 0 };
@@ -84,5 +87,5 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
   }
   /* the reader has gone on to other pages: what nobody has looked at for a while gives its room back, unless she stands in it */
   setInterval(() => { if (!afoot && !job && performance.now() - watched > 45e3) for (const h of homes) if (h.stage > 1) drop(h); }, 15e3);
-  return { homes, shell, look, set around(f) { casts = f; }, get busy() { return !!(asking || job || homes.some(h => h.stage === 2)); } };
+  return { homes, shell, look, model, set around(f) { casts = f; }, get busy() { return !!(asking || job || homes.some(h => h.stage === 2)); } };
 }

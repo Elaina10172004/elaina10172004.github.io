@@ -158,13 +158,13 @@ void main(){ float k = vK, a = 0.; vec2 u = vU;
   if (k > 7.5) { color = vec4(vC.rgb, 1) * step(pow(abs(u.x), .6) + pow(abs(u.y), .6), 1.) * vC.a; return; }
   float h = u.y, fine = .5 + .5 * sin(h * 260. - uTime * 6.), foot = exp(-h * 16.); a = (pow(1. - h, 2.2) * (.10 + .05 * fine) + foot * .35) * smoothstep(0., .04, u.x) * smoothstep(1., .96, u.x); color = vec4(vC.rgb, max(.75, max(vC.r, max(vC.g, vC.b)))) * a * vC.a; }`;
 
-export async function createRenderer(canvas, { sky, signs }) {
+export async function createRenderer(canvas, { sky, signs, early }) {
   const gl = canvas.getContext('webgl2', MODEL);
   if (!gl) return null;
   const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
   const first = gl.getExtension('WEBGL_provoking_vertex'); first?.provokingVertexWEBGL(first.FIRST_VERTEX_CONVENTION_WEBGL);      // on Metal the other way costs a new list of corners for every drawing
   const sources = [[SOLID_VERT, SOLID_FRAG], [DEPTH_VERT, DEPTH_FRAG], [HULL_VERT, HULL_FRAG], [GLASS_VERT, GLASS_FRAG], [LINE_VERT, LINE_FRAG], [STROKE_VERT, STROKE_FRAG], [PATCH_VERT, PATCH_FRAG], ...[VEIL_FRAG, ART_FRAG, BEAM_FRAG, BLANK_FRAG, BACK_FRAG, BAKE_FRAG].map(f => [FULL, f])];
-  const painter = await createPainter(gl, { sky, signs }), [solid, depth, hull, glass, line, stroke, patch, veil, art, beam, blank, back, baking] = await programs(gl, sources), bare = gl.createVertexArray();
+  const painter = await createPainter(gl, { sky, signs, early }), [solid, depth, hull, glass, line, stroke, patch, veil, art, beam, blank, back, baking] = await programs(gl, sources), bare = gl.createVertexArray();
   const texture = (unit, w, h, inner, format, type, data, filter = gl.NEAREST) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, format, type, data); return t; };
   const shadowMap = (unit, size) => { const t = texture(unit, size, size, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, size, unit }; };
   const sunMap = shadowMap(0, 2048); 
