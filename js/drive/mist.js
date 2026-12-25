@@ -54,8 +54,8 @@ void main(){
 const SMOOTH = `#version 300 es
 precision highp float; uniform sampler2D uPic; out vec4 o; void main(){ vec2 s = 1. / vec2(textureSize(uPic, 0)), v = floor(gl_FragCoord.xy); o = .25 * (texture(uPic, (v + vec2(-1, -1)) * s) + texture(uPic, (v + vec2(1, -1)) * s) + texture(uPic, (v + vec2(-1, 1)) * s) + texture(uPic, (v + vec2(1, 1)) * s)); }`;
 const BLIT = `#version 300 es
-precision highp float; uniform sampler2D uPic; uniform float uCell; out vec4 o;
-void main(){ o = texture(uPic, (gl_FragCoord.xy / uCell + .5) / vec2(textureSize(uPic, 0))); float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; o = clamp(o + vec4(g / 255. * step(.004, o.a)), 0., 1.); }`;
+precision highp float; uniform sampler2D uPic; uniform float uCell, uMuch; out vec4 o;
+void main(){ o = texture(uPic, (gl_FragCoord.xy / uCell + .5) / vec2(textureSize(uPic, 0))) * uMuch; float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; o = clamp(o + vec4(g / 255. * step(.004, o.a)), 0., 1.); }`;
 
 export async function createMist(gl) {
   const [maker, view, smooth, blit] = await programs(gl, [puffs, [VERT, FRAG], [VERT, SMOOTH], [VERT, BLIT]]), bare = gl.createVertexArray(); gl.bindVertexArray(bare); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); const tile = bakePuffs(gl, maker, 12); gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_3D, tile); gl.bindVertexArray(null);
@@ -72,8 +72,9 @@ export async function createMist(gl) {
       }
       gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null);
     },
-    lay() {
-      const s = last; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(bare); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(blit.p); gl.uniform1i(blit.u.uPic, 15); on(pic); gl.uniform1f(blit.u.uCell, s.cell); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null);
+    /** `much`: how much of it, 0 to 1. */
+    lay(much = 1) {
+      const s = last; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(bare); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(blit.p); gl.uniform1i(blit.u.uPic, 15); on(pic); gl.uniform1f(blit.u.uCell, s.cell); gl.uniform1f(blit.u.uMuch, much); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null);
     },
   };
 }

@@ -9,6 +9,7 @@ import { createBar } from './bar.js';
 import { createStars } from './stars.js';
 import { createVisit } from './visit.js';
 import { createWalk } from './walk.js';
+import { createRace } from './race.js';
 import { createWide } from './wide.js';
 import { createDust } from './dust.js';
 import { AT, CUES, FILMS, GREEN, reel, when, looks } from './cues.js';
@@ -35,9 +36,9 @@ let drive = null, asked = false, cutting = 0, asking = 0, enough = false;      /
 const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || (!!drive?.baked && (drive.rehearsed || enough)) || plain());      // rather a moment's rest before the film than a halt in the middle of it
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
-const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [1, 2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || walk.on || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
+const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [1, 2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || walk.on || race.on || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
 const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: (p, among) => drive?.mark(p, among) ?? null, reach: (w, h) => drive?.reach(w, h) ?? 1.25, get deep() { return drive?.deep ?? 1.25; }, tilt: (p, el, from) => drive?.tilt(p, el, from) ?? [-30, 48], get whole() { return !!drive?.complete; }, get fires() { return !!drive?.fires; } }, drop: pages.drop });      // the reader's hands on the floating island
-const wide = createWide({ bar: barEl, still: still || !rich, refit: lies => { dust.resize(...(lies ? [wide.w, wide.h] : [width, height])); fitDrive(); } }), walk = createWalk(road, { still: still || !rich, drive: () => drive, wide, spark });      // and the reader in the witch's shoes, on a phone across the whole screen
+const wide = createWide({ bar: barEl, still: still || !rich, refit: lies => { dust.resize(...(lies ? [wide.w, wide.h] : [width, height])); fitDrive(); } }), walk = createWalk(road, { still: still || !rich, drive: () => drive, wide, spark }), race = createRace(road, { still: still || !rich, drive: () => drive, wide });      // and the reader in the witch's shoes, or behind her wheel, on a phone across the whole screen
 const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
 /* The picture is finished, and the broom goes to its place at once. A little later, and now and then after that, it gets up and wipes across the picture: the drawing underneath shows until the paint
    has flowed together again. `home`: seconds to its place, `first`, `every`, `lasts`: seconds between and of its outings, `ways`: places on the picture, 0 to 1. */
@@ -98,9 +99,10 @@ function fitDrive() {
   drive.resize(w, h, { share, reach, right: tall ? 0 : (beats.offsetLeft + beats.offsetWidth) / w + 0.055, words: [(beats.offsetLeft + last.offsetWidth) / w, (beats.offsetTop + end) / h], floor: (tall ? low : barEl.offsetHeight * 0.73 + 13) / h, foot: (barEl.offsetHeight + (lying.matches ? 4 : 46)) / h });
 }
 /* the drive is fetched and built on the side as soon as the name is written, or when somebody turns the first page */
+let mapped = null; const atMap = new Promise(r => { mapped = r; });      // the map has come to rest for the first time
 function callDrive() {
   if (asked || !rich) return; asked = true;
-  import('./drive/index.js').then(m => m.createDrive(lot, { still })).then(async d => { if (!d) throw 0; drive = d; fitDrive(); if (still) return; while (!d.baked) await breath(); await d.rehearse(() => !road.classList.contains('on'), lull); }).catch(() => { road.classList.add('plain'); });
+  import('./drive/index.js').then(m => m.createDrive(lot, { still })).then(async d => { if (!d) throw 0; drive = d; fitDrive(); if (still) return; while (!d.baked) await breath(); await d.rehearse(() => !road.classList.contains('on'), lull); if (await d.hire(() => !road.classList.contains('on'), lull)) return; await atMap; await d.hire(); }).catch(() => { road.classList.add('plain'); });
 }
 
 /* ---- language ---- */
@@ -245,13 +247,13 @@ function tick(dt, now) {
   if (inAbout && flight && !still) { const cut = L < LEAP.end - 0.6 ? unit((flight.broom.x + 20 - spots.line[0]) / (spots.line[2] / 0.9 + 20)) : 1; heading.style.clipPath = cut >= 1 ? '' : `inset(-20% ${((1 - cut) * 100).toFixed(1)}% -20% -4%)`; }      // the broom brushes the heading onto the page
 
   /* the drive */
-  const free = inDrive && pages.page === pageOf('drive') && pages.resting && past === 0 && !!drive?.baked; wide.tick(dt); walk.tick(dt, free); guest.tick(dt, free && !walk.on, mouse, look); guest.view.foot = walk.foot;
+  const at = name => inDrive && pages.page === pageOf(name) && past < H * 0.4, free = at('drive') && pages.resting && past === 0 && !!drive?.baked; wide.tick(dt); walk.tick(dt, free, at('drive')); guest.tick(dt, free && !walk.on, mouse, look); guest.view.foot = walk.foot; race.tick(dt, at('plan') && pages.resting && past === 0 && t >= CUES.end - 0.02 && !!drive?.baked, at('plan')); if (t >= CUES.end - 0.02 && pages.page === pageOf('plan')) mapped();
   if (inDrive) {
     /* only the words of the page the way leads to, and none while a page is just passed through */
     const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here !== 1 ? '-1' : t >= CUES.aside[1] - 0.5 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
     if (frozen && drive?.rush()) stale = true;                                                // the painting stands still: time for what had to be put off
-    const alive = live || walk.on; if (drive && (alive || stale || turning || t !== filmAt || !shot)) {
-      if (alive) roadTime += air; const r = drive.frame({ dt: alive ? (pages.paused && !walk.on ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live: alive, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
+    const alive = live || walk.on || race.on; if (drive && (alive || stale || turning || t !== filmAt || !shot)) {
+      if (alive) roadTime += air; const r = drive.frame({ dt: alive ? (pages.paused && !walk.on && !race.on ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live: alive, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
       if (r) { shot = r; stale = false; filmAt = t; }
     }
     const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }

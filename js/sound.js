@@ -1,12 +1,12 @@
-// Small sounds for what the reader touches on foot. All of them are made here, nothing is loaded, nothing sounds before the first click, and
+// Small sounds for what the reader touches on foot, and for the car when somebody drives it. All of them are made here, nothing is loaded, nothing sounds before the first click, and
 // nothing is loud. Every one comes from where the thing is.
 const pitch = n => 440 * 2 ** ((n - 69) / 12), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** J. S. Bach, Prelude in C: a bar every time somebody touches a piano. */
 const PRELUDE = [[60, 64, 67, 72, 76], [60, 62, 69, 74, 77], [59, 62, 67, 74, 77], [60, 64, 67, 72, 76], [60, 64, 69, 76, 81], [60, 62, 66, 69, 74], [59, 62, 67, 74, 79], [59, 60, 64, 67, 72], [57, 60, 64, 67, 72], [50, 57, 62, 66, 72], [55, 59, 62, 67, 71]];
 /** Fireworks are heard from afar: the distance at which something is half as loud, compared with what one touches. */
-const FAR = { gong: 15, boom: 13, crackle: 11, whistle: 6, rise: 9, spell: 16, swell: 22, draw: 16, turn: 15, cry: 18, flap: 12, moths: 15, shimmer: 24, fuse: 1.6, ting: 2.6, found: 2, mount: 2 };
+const FAR = { gong: 15, boom: 13, crackle: 11, whistle: 6, rise: 9, spell: 16, swell: 22, draw: 16, turn: 15, cry: 18, flap: 12, moths: 15, shimmer: 24, fuse: 1.6, ting: 2.6, found: 2, mount: 2, honk: 4, thud: 3, bump: 3 };
 /** How many of them at most are heard within a second. */
-const CROWD = { boom: 5, crackle: 2, rise: 3 };
+const CROWD = { boom: 5, crackle: 2, rise: 3, honk: 2, thud: 4, bump: 3, clatter: 5 };
 /** Erik Satie, the first Gymnopédie, for the gramophones: melody [beat, note, beats], over a bass and a chord in every bar. */
 const WALTZ = { beat: 0.80, long: 36, song: [[13, 78, 1], [14, 81, 1], [15, 79, 1], [16, 78, 1], [17, 73, 1], [18, 71, 1], [19, 73, 1], [20, 74, 1], [21, 69, 3], [24, 66, 8]], low: [[43, 59, 62, 66], [38, 57, 61, 66]] };
 
@@ -67,7 +67,17 @@ export function createSounds() {
     ice: (o, t) => { hiss(o, t, { f: 620, q: 1.6, long: 0.30, much: 0.10, rise: 0.10, bend: 1.9 }); bell(o, 1976, t + 0.40, 0.055, 0.9); bell(o, 2489, t + 0.52, 0.045, 0.9); },
     lick: (o, t) => { hiss(o, t, { f: 1700, q: 2.2, long: 0.13, much: 0.05, rise: 0.05, bend: 1.5 }); tone(o, 310, t + 0.14, { much: 0.045, long: 0.05, bend: 1.8 }); },
     crunch: (o, t) => { for (let i = 0; i < 9; i++) hiss(o, t + i * 0.045 + Math.random() * 0.03, { f: 2100 + Math.random() * 1700, q: 3, long: 0.022, much: 0.16 * (1 - i / 14) }); },
-    honk: (o, t) => { for (const d of [0, 0.22]) for (const f of [392, 494]) tone(o, f, t + d, { type: 'square', much: 0.028, long: 0.13, rise: 0.015 }); },
+    /* the car: against a wall, against another one, through chairs and flowerpots, a leap back onto the street, a star, out of the sky and up again, stardust */
+    thud: (o, t, { hard = 0.4 }) => { hiss(o, t, { f: 150, q: 0.9, long: 0.12 + 0.12 * hard, much: 0.55 + 1.7 * hard, type: 'lowpass' }); tone(o, 96, t, { much: 0.26 + 0.60 * hard, long: 0.14, bend: 0.6 }); hiss(o, t + 0.01, { f: 1900, q: 2.4, long: 0.05, much: 0.18 + 0.36 * hard }); },
+    bump: (o, t, { hard = 0.4 }) => { hiss(o, t, { f: 210, q: 0.9, long: 0.12, much: 0.45 + 1.0 * hard, type: 'lowpass' }); tone(o, 148, t, { type: 'triangle', much: 0.32 + 0.30 * hard, long: 0.20, bend: 1.7 }); },
+    clatter: (o, t, { n = 1 }) => { for (let i = 0; i < 3 + Math.min(3, n); i++) { const at = t + i * 0.055 + Math.random() * 0.03, k = 1 - i / 8; tone(o, 420 + Math.random() * 620, at, { type: 'triangle', much: 0.24 * k, long: 0.07, bend: 0.8, rise: 0.002 }); hiss(o, at, { f: 1500 + Math.random() * 1500, q: 3, long: 0.04, much: 0.48 * k }); } },
+    boing: (o, t) => { tone(o, 190, t, { type: 'triangle', much: 0.32, long: 0.42, bend: 2.7, shake: 15 }); bell(o, 1568, t + 0.30, 0.09, 0.7); },
+    star: (o, t, { n = 1 }) => { const s = [0, 2, 4, 7, 9][(n - 1) % 5]; [72, 76, 79, 84, 88, 91].forEach((k, i) => { string(o, k + s, t + i * 0.052, 0.12, 1.3); bell(o, pitch(k + s + 12), t + i * 0.052 + 0.01, 0.034, 1.1); }); hiss(o, t, { f: 2600, q: 0.8, long: 0.8, much: 0.07, rise: 0.06, bend: 2 }); },
+    swoop: (o, t) => { hiss(o, t, { f: 1500, q: 0.6, long: 0.35, much: 0.46, rise: 2.0, bend: 0.22 }); [96, 93, 91, 88, 84, 81, 79, 76, 72, 69, 67].forEach((k, i) => tone(o, pitch(k), t + i * 0.19, { much: 0.042, long: 0.8, rise: 0.05, shake: 4 })); },
+    down: (o, t) => { hiss(o, t, { f: 190, q: 0.8, long: 0.5, much: 1.2, type: 'lowpass' }); tone(o, 66, t, { much: 0.66, long: 0.34, bend: 0.55 }); [79, 84, 88, 91].forEach((k, i) => bell(o, pitch(k), t + 0.03 + i * 0.05, 0.075, 1.2)); },
+    soar: (o, t) => { hiss(o, t, { f: 330, q: 0.6, long: 1.0, much: 0.40, rise: 0.9, bend: 4.5 }); [67, 72, 76, 79, 84, 88, 91, 96].forEach((k, i) => tone(o, pitch(k), t + i * 0.16, { much: 0.044, long: 1.2, rise: 0.06, shake: 4 })); },
+    flare: (o, t) => { hiss(o, t, { f: 520, q: 0.7, long: 0.55, much: 0.48, rise: 0.07, bend: 4 }); [84, 91, 96].forEach((k, i) => bell(o, pitch(k), t + i * 0.045, 0.08, 0.8)); },
+    honk: (o, t) => { for (const d of [0, 0.22]) for (const f of [392, 494]) tone(o, f, t + d, { type: 'square', much: 0.055, long: 0.13, rise: 0.015 }); },
     /* on her feet, in the water, in the air */
     hop: (o, t) => hiss(o, t, { f: 480, q: 0.7, long: 0.08, much: 0.07, type: 'lowpass', rise: 0.02 }),
     step: (o, t, { fast, inside, small }) => { const k = fast ? 3 : 2; if (small) { hiss(o, t, { f: 2600 * (0.85 + 0.3 * Math.random()), q: 2.2, long: 0.016, much: 0.034 * k }); tone(o, 620 * (0.9 + 0.2 * Math.random()), t, { much: 0.010 * k, long: 0.03, bend: 0.8 }); return; } hiss(o, t, { f: (inside ? 190 : 300) * (0.9 + 0.2 * Math.random()), q: 0.9, long: 0.05, much: 0.055 * k, type: 'lowpass' }); hiss(o, t + 0.012, { f: (inside ? 1100 : 2100) * (0.85 + 0.3 * Math.random()), q: 1.2, long: 0.03, much: 0.010 * k }); },
@@ -112,8 +122,20 @@ export function createSounds() {
     if (++pull % 5) return; const t = ctx.currentTime; gale.g.gain.setTargetAtTime(v ? 0.02 + 0.0105 * v : 0, t, 0.22); gale.b.frequency.setTargetAtTime(230 + v * 38, t, 0.3);
   };
 
+  /** The engine, the wind, the tyres and the stardust of a car, once per picture: { speed, boost, slide, height } and how much gas it gets; null: nobody drives. */
+  const GEARS = [0, 7, 14, 23, 34, 47, 80]; let engine = null, gear = 0, beat = 0; const motor = (car, gas = 0) => {
+    if (!ctx || ctx.state !== 'running') return; const t = ctx.currentTime; if (!car) { if (engine?.runs) { engine.runs = false; for (const g of [engine.hum, engine.wind.g, engine.tyre.g, engine.dust.g, engine.glow]) g.gain.setTargetAtTime(0, t, 0.12); } return; }
+    if (!engine) {
+      const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; }, soft = ctx.createBiquadFilter(), hum = gain(0, soft), osc = (type, much, to = hum) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = 50; o.connect(gain(much, to)); o.start(); return o; }; soft.type = 'lowpass'; soft.frequency.value = 300; soft.Q.value = 0.8; soft.connect(all);
+      const air = (type, f, q) => { const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = gain(0, all); s.buffer = sand(); s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; s.connect(b).connect(g); s.start(0, Math.random()); return { b, g }; }, glow = gain(0, all); glow.connect(hall);
+      engine = { hum, soft, runs: true, was: 0, notes: [[osc('sawtooth', 0.42), 1], [osc('triangle', 0.75), 1], [osc('square', 0.20), 0.5], [osc('sine', 0.55), 2.01]], wind: air('bandpass', 300, 0.6), tyre: air('bandpass', 1100, 5), dust: air('bandpass', 5200, 0.9), glow }; for (const k of [76, 83, 88, 95]) osc('sine', 0.25, glow).frequency.value = pitch(k); }
+    if (!engine.runs) { engine.runs = true; engine.was = 0; } if (car.boost > 0.4 && engine.was <= 0.4) NOTES.flare(from(null).in, t); engine.was = car.boost; if (++beat % 2) return;
+    const v = Math.abs(car.speed), set = (p, q, k = 0.06) => p.setTargetAtTime(q, t, k); while (gear < GEARS.length - 2 && v > GEARS[gear + 1] + 0.6) gear++; while (gear && v < GEARS[gear] - 0.8) gear--; const k = clamp((v - GEARS[gear]) / (GEARS[gear + 1] - GEARS[gear]), 0, 1), load = Math.max(0, car.speed < -0.3 ? -gas : gas), f = (44 + 58 * (gear ? 0.36 + 0.64 * k : k) + gear * 4) * (1 + 0.16 * car.boost) * (car.height > 0.3 ? 1.12 : 1);
+    for (const [o, m] of engine.notes) set(o.frequency, f * m, 0.045); set(engine.hum.gain, 0.026 + 0.034 * load + 0.016 * k); set(engine.soft.frequency, 240 + 520 * load + 420 * k + 260 * car.boost, 0.09); set(engine.wind.g.gain, 0.0024 * v, 0.15); set(engine.wind.b.frequency, 260 + 24 * v, 0.2);
+    const skids = car.height > 0.05 ? 0 : car.slide * Math.min(1, v / 13); set(engine.tyre.g.gain, 0.16 * skids, 0.05); set(engine.tyre.b.frequency, 860 + 16 * v + 90 * Math.sin(t * 31), 0.05); set(engine.dust.g.gain, 0.075 * car.boost, 0.10); set(engine.glow.gain, 0.06 * car.boost, 0.14); };
+
   return {
-    wake,
+    wake, motor, /** Whether anything can be heard yet. */ get live() { return ctx?.state === 'running'; },
     /** Something has happened: { what, p, … }; `foot`: whose ears. */
     play(n, foot) {
       if (!ctx || ctx.state !== 'running') return; ear = foot; if (GOING[n.what]) { if (n.on && !loops.has(n.g)) loops.set(n.g, { what: n.what, way: from(n.p), next: ctx.currentTime + 0.15, i: 0 }); else if (!n.on && loops.has(n.g)) { loops.get(n.g).way.in.disconnect(); loops.delete(n.g); } if (n.what === 'music') NOTES.click(from(n.p).in, ctx.currentTime); return; }
@@ -123,6 +145,6 @@ export function createSounds() {
     /** Once per picture: what is still playing, and from where it is heard now. */
     hear(foot) { ear = foot; if (!ctx || ctx.state !== 'running') return; blow(foot); if (!loops.size) return; for (const l of loops.values()) { l.way.set(); if (ctx.currentTime > l.next - 0.12) { if (l.next < ctx.currentTime) l.next = ctx.currentTime + 0.02; l.next += GOING[l.what](l.way.in, l.next, l); l.i++; } } },
     /** Nobody is there any more. */
-    hush() { if (ctx) all.gain.setTargetAtTime(0, ctx.currentTime, 0.25); },
+    hush() { motor(null); if (ctx) all.gain.setTargetAtTime(0, ctx.currentTime, 0.25); },
   };
 }
