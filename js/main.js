@@ -30,19 +30,29 @@ const dust = createDust($('#dust'), cell); let flight = null;
 /* ---- the pages ---- */
 const NAMES = ['top', 'about', 'drive', 'plan', 'map', 'stars', 'made', 'contact']; if (!still) { NAMES.splice(4, 1); $('#tape a[href="#map"]').remove(); }      // the junction and the city are one page; without motion they are two pictures
 const pageOf = id => NAMES.indexOf(id === 'map' && !still ? 'plan' : id);
-let drive = null, asked = false, cutting = 0;
-const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || !!drive?.baked || plain());
+let drive = null, asked = false, cutting = 0, asking = 0;      // asking: since when somebody has been waiting for the next page
+const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || (!!drive?.baked && (drive.rehearsed || (asking > 0 && performance.now() - asking > 2200))) || plain());      // rather a moment's rest before the film than a halt in the middle of it
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
-const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || walk.on || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
+const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [1, 2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || walk.on || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
 const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: (p, among) => drive?.mark(p, among) ?? null, reach: (w, h) => drive?.reach(w, h) ?? 1.25, get deep() { return drive?.deep ?? 1.25; }, tilt: (p, el, from) => drive?.tilt(p, el, from) ?? [-30, 48], get whole() { return !!drive?.complete; } }, drop: pages.drop });      // the reader's hands on the floating island
 const walk = createWalk(road, { still: still || !rich, drive: () => drive, spark });      // and the reader in the witch's shoes
 const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
+/* The picture is finished, and the broom goes to its place at once. A little later, and now and then after that, it gets up and wipes across the picture: the drawing underneath shows until the paint
+   has flowed together again. `home`: seconds to its place, `first`, `every`, `lasts`: seconds between and of its outings, `ways`: places on the picture, 0 to 1. */
+const OUT = { home: 0.9, first: 1.5, every: 12.5, lasts: 3.1, ways: [[[0.08, 0.74], [0.19, 0.42], [0.40, 0.21], [0.68, 0.22], [0.80, 0.42], [0.62, 0.55], [0.36, 0.53], [0.36, 0.76], [0.08, 0.92]], [[0.06, 0.62], [0.34, 0.50], [0.68, 0.38], [0.86, 0.60], [0.62, 0.70], [0.30, 0.88]], [[0.10, 0.52], [0.28, 0.20], [0.54, 0.09], [0.78, 0.20], [0.62, 0.40], [0.40, 0.46], [0.16, 0.74]]] };
+/** A smooth way through the places `p`, u from 0 to 1, at an even speed. */
+function along(p, u) {
+  const n = p.length - 1, far = [0]; for (let i = 1; i <= n; i++) far.push(far[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])); const d = unit(u) * far[n]; let i = 0; while (i < n - 1 && far[i + 1] < d) i++;
+  const f = unit((d - far[i]) / Math.max(1e-6, far[i + 1] - far[i])), at = k => p[Math.min(n, Math.max(0, k))], q = [at(i - 1), at(i), at(i + 1), at(i + 2)]; return [0, 1].map(c => { const [a, b, x, e] = q.map(v => v[c]); return 0.5 * (2 * b + (x - a) * f + (2 * a - 5 * b + 4 * x - e) * f * f + (3 * b - a - 3 * x + e) * f ** 3); });
+}
+/** Which outing the broom is on just now, and how much of it has passed, or null. */
+const outing = () => { const q = roam - OUT.first; return q < 0 || q % OUT.every > OUT.lasts ? null : { k: Math.floor(q / OUT.every), u: (q % OUT.every) / OUT.lasts }; };
 const SWEEPS = [[0.62, 0.46, 0.86], [0.98, 0.66, 0.55], [1, 0.80, 0.50], [0.78, 0.55, 0.80], [0.42, 0.34, 0.62], [0.35, 0.28, 0.56]];
 
 /* ---- state ---- */
 let clock = 0, portrait = null, spots = {}, lift = null, skyAt = -1, skyKey = '', roadTime = 52, shot = null, filmAt = -1, stale = true, told = '', scene = '', hourOf = 0, stops = null, shown = null, width = 0, height = 0, moving = 0, before = -1, passed = 0, pace = 16, kept = -1, more = false;
-let look = { x: 0, y: 0, tx: 0, ty: 0 }, mouse = null, led = 0, hold = null, ring = null, freeze = 0;
+let look = { x: 0, y: 0, tx: 0, ty: 0 }, mouse = null, led = 0, hold = null, ring = null, freeze = 0, after = 0, roam = 0, dab = null;      // after: seconds since the picture was finished; roam: those the broom has had for itself; dab: a finger on the picture
 const wakes = new Float32Array(24);
 
 const stars = createStars({ canvas: $('#figure'), field: $('#field'), title: $('#title'), say: $('#verdict'), picks: $('#picks'), solve: $('#answer'), dust, still: still || !rich, cell, onLit: (x, y) => { ring = { x, y, t: 0 }; freeze = 1.1; } });
@@ -62,11 +72,17 @@ function survey() {
   root.classList.toggle('short', up && W <= 640 && seen < 720); root.classList.toggle('tiny', up && W <= 640 && seen < 600);
   if (up) { const art = `${Math.round(Math.max(130, Math.min(W, H * 0.5, seen - barEl.offsetHeight - 66 - about.querySelector('.words').offsetHeight)))}px`; if (about.style.getPropertyValue('--art') !== art) { about.style.setProperty('--art', art); portrait?.resize(); } } else about.style.removeProperty('--art');
   const hb = heading.getBoundingClientRect(), kb = knobs.getBoundingClientRect(); spots = { H, W, line: [hb.left - 10, hb.top - base.top + hb.height * 0.62, headline.getBoundingClientRect().width * 0.9],
-    seen, lip: (heroFoot.offsetHeight + hidden) / H, rim: (nightFoot.offsetHeight + hidden) / H, low: seen - heroFoot.offsetHeight, side: parseFloat(fc.paddingLeft), made: top(made), foot: top(foot), footH: foot.offsetHeight, fine: foot.offsetHeight - foot.querySelector('.fine').offsetTop, words: { top: closing.offsetTop, bottom: closing.offsetTop + closing.offsetHeight, right: ends(closing) }, said: ends(heroFoot.querySelector('.who')), knobs: { left: kb.left, bottom: kb.bottom - base.top }, art: { x: box.left - base.left, y: box.top - base.top, w: box.width } }; flight?.resize(W, H, spots.low, spots.side, spots.said);
+    seen, lip: (heroFoot.offsetHeight + hidden) / H, rim: (nightFoot.offsetHeight + hidden) / H, low: seen - heroFoot.offsetHeight, side: parseFloat(fc.paddingLeft), made: top(made), foot: top(foot), footH: foot.offsetHeight, fine: foot.offsetHeight - foot.querySelector('.fine').offsetTop, words: { top: closing.offsetTop, bottom: closing.offsetTop + closing.offsetHeight, right: ends(closing) }, said: ends(heroFoot.querySelector('.who')), knobs: { left: kb.left, bottom: kb.bottom - base.top }, art: { x: box.left - base.left, y: box.top - base.top, w: box.width }, nook: rich ? nook(parseFloat(fc.paddingLeft), seen - barEl.offsetHeight) : null }; flight?.resize(W, H, spots.low, spots.side, spots.said);
 }
 function resize() {
   const w = innerWidth, h = stage.clientHeight; if (w !== width || h !== height) { width = w; height = h; sky?.resize(w, h); dust.resize(w, h); portrait?.resize(); survey(); fitStars(); fitDrive(); skyAt = -1; stale = true; stops = null; }
   else survey();
+}
+/** Room for the broom under the words of the second page: it lies there on the air, its handle a little higher than its bristles. None if the window is too small. */
+function nook(side, low) {
+  const end = about.querySelector('.words').lastElementChild.getBoundingClientRect(), W = innerWidth, top = end.bottom - stage.getBoundingClientRect().top, tilt = 0.12, wide = 0.173;
+  for (let l = Math.min(end.width * 0.86, 460); l >= 130; l *= 0.93) { const need = l * (wide + tilt) + 26, room = low - (side + l > W / 2 - 34 ? (lying.matches ? 0 : 44) : 2) - top; if (room >= need) return { x: end.left + 2, y: top + 14 + Math.min(44, (room - need) * 0.5) + l * (tilt + wide * 0.36), s: l / 2152, a: -tilt }; }
+  return null;
 }
 function fitStars() {
   const w = night.clientWidth, h = night.clientHeight, tall = h > w, top = tall ? h * 0.07 : h * 0.08, floor = Math.min(tall ? h * 0.47 : h * 0.585, (spots.seen ?? h) - nightFoot.offsetHeight - 20) - 34, wide = Math.min(w * (tall ? 0.84 : 0.7), 1100);
@@ -102,11 +118,13 @@ const lull = {
   /** Resolves as soon as no film runs. */
   async rest() { while (!resting()) await breath(); },
   /** Resolves once everything stands still; if a hand never keeps still, after some seconds in any case. */
-  async fall() { for (let idle = 0, t = performance.now(); !(hushed && wind === 0) && idle < 9000 && !road.classList.contains('on');) { await breath(); const now = performance.now(); if (!resting()) { hushed = false; idle = 0; } else { idle += now - t; if (now - touched > 700) hushed = true; } t = now; } },
+  async fall() { for (let idle = 0, t = performance.now(); !(hushed && wind === 0) && !lull.hurry() && idle < 9000 && !road.classList.contains('on');) { await breath(); const now = performance.now(); if (!resting()) { hushed = false; idle = 0; } else { idle += now - t; if (now - touched > (scene === 'about' ? 280 : 700) && !portrait?.stirs) hushed = true; } t = now; } },
   rise() { hushed = false; },
+  /** Somebody has turned the page already and waits for the next one. */
+  hurry: () => (pages.wishing || pages.awaited > 1) && !!drive?.baked,
 };
 /** The first or the second page is on, and what it had to show is over. The drive itself does not wait for anything. */
-const resting = () => road.classList.contains('on') || ((scene === 'top' ? !flight?.writing : scene === 'about') && pages.resting && scrollY < 1);
+const resting = () => road.classList.contains('on') || ((scene === 'top' ? !flight?.writing : scene === 'about' && after > OUT.home && !outing()) && pages.resting && scrollY < 1);
 /** How fast time passes just now, 0 to 1. */
 const breeze = dt => { wind = unit(wind + (hushed ? -dt / 0.45 : dt / (performance.now() - touched < 600 ? 0.12 : 0.55))); return soft(wind); };
 
@@ -131,6 +149,10 @@ for (const el of [heroEl, foot]) {
   el.addEventListener('pointerdown', e => { if (e.button || !rich || e.target.closest('a, button, input, .foot, .close, .fine, .knobs')) return; hold = { x: e.clientX, y: e.clientY, t: 0, touch: e.pointerType === 'touch' }; if (hold.touch) { mouse = { x: e.clientX, y: e.clientY }; led = 4.5; } });
   el.addEventListener('contextmenu', e => { if (hold?.touch) e.preventDefault(); });
 }
+/* a finger on the finished picture wipes the paint aside, as the pointer does */
+stage.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.isPrimary && after > 0) dab = { x: e.clientX, y: e.clientY, id: e.pointerId, left: 1.3 }; });
+addEventListener('pointermove', e => { if (dab && dab.id === e.pointerId) { dab.x = e.clientX; dab.y = e.clientY; } }, { passive: true });
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (dab?.id === e.pointerId) dab.id = null; });
 next.addEventListener('click', () => { if (more) scrollBy({ top: innerHeight * 0.75, behavior: still ? 'instant' : 'smooth' }); else pages.turn(1, 0.3); });
 const release = () => { if (hold && hold.t > 0.32 && !still) { ring = { x: hold.x, y: hold.y, t: 0 }; dust.puff(hold.x, hold.y, { n: 70, speed: 360 }); } hold = null; };
 addEventListener('pointerup', release); addEventListener('pointercancel', () => { hold = null; }); addEventListener('blur', () => { hold = null; });
@@ -161,7 +183,7 @@ const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hou
 
 /* ---- one step of everything that is in view ---- */
 function tick(dt, now) {
-  const { H, W } = spots; pages.tick(dt); clock += dt; led -= dt; const air = pages.paused ? 0 : dt, film = pages.time, T = reel(film), past = Math.max(0, scrollY), frozen = looks(film) && !still;
+  const { H, W } = spots; if (!(pages.wishing || pages.awaited > 1)) asking = 0; else if (!asking) asking = performance.now(); pages.tick(dt); clock += dt; led -= dt; const air = pages.paused ? 0 : dt, film = pages.time, T = reel(film), past = Math.max(0, scrollY), frozen = looks(film) && !still;
   moving = T !== before ? 0.12 : moving - dt; const runs = moving > 0, rush = Math.abs(film - passed) > dt * 5; before = T; passed = film;      // `rush`: the film is only passed through, on the way to another page
   look.x += (look.tx - look.x) * (1 - Math.exp(-dt * 3)); look.y += (look.ty - look.y) * (1 - Math.exp(-dt * 3));
   const L = T, a = T - AT.draw, t = T - AT.zero, N = T - AT.map;                                  // seconds into the leap, the portrait, the drive, the nightfall
@@ -184,11 +206,16 @@ function tick(dt, now) {
 
   /* the portrait */
   const art = { x: spots.art.x, y: spots.art.y - past, w: spots.art.w }, size = 0.225 * Math.min(1.15, H / 900) * (H > W ? 0.72 : 1);
-  let s = 0, busy = false; if (portrait) { let i = 1; while (i < 3 && a > DRAWN[i][0]) i++; const [p, q] = [DRAWN[i - 1], DRAWN[i]]; s = mix(p[1], q[1], unit((a - p[0]) / (q[0] - p[0]))); busy = a > 0 && T < AT.sweep; }
+  let s = 0, busy = false; if (portrait) { let i = 1; while (i < 3 && a > DRAWN[i][0]) i++; const [p, q] = [DRAWN[i - 1], DRAWN[i]]; s = mix(p[1], q[1], unit((a - p[0]) / (q[0] - p[0]))); busy = a > 0 && T < AT.sweep - 1e-6; if (a > 0 && !busy) s = 1; }      // a film stops a hair before its end, never quite on it
+  after = group === 'about' && a > 0 && !busy ? after + dt : 0;
   if (portrait && inAbout) {
-    if (!still) portrait.setLens(mouse ? mouse.x - art.x : 0, mouse ? mouse.y - art.y : 0, !!mouse && s === 1 && t < -0.5 && mouse.x > art.x && mouse.x < art.x + art.w && mouse.y > art.y && mouse.y < art.y + art.w);
+    if (!still) {
+      const bare = after > 0 && t < -0.5, on = p => p && p.x > art.x && p.x < art.x + art.w && p.y > art.y && p.y < art.y + art.w, hand = !bare ? null : on(mouse) ? mouse : dab && (dab.id !== null || (dab.left -= dt) > 0) && on(dab) ? dab : null, b = flight?.broom, out = bare && b && !!outing() && on({ x: b.x + size * 90, y: b.y });
+      roam = !bare ? 0 : (hand || (drive?.strains && after < 8)) && !outing() ? roam : roam + dt;                                 // it does not get in the way of a hand
+      portrait.wipe('hand', hand ? hand.x - art.x : 0, hand ? hand.y - art.y : 0, hand ? 146 : 0); portrait.wipe('broom', b ? b.x - art.x : 0, b ? b.y - art.y : 0, out ? 112 : 0);
+    }
     portrait.update(s, dt, true, !busy || !runs);
-  }
+  } else roam = 0;
   const nib = () => { const p = portrait ? portrait.tip() : { x: art.w * 0.4, y: art.w * 0.3 }; return { x: art.x + p.x, y: art.y + p.y }; };
 
   /* she and her broom */
@@ -199,8 +226,10 @@ function tick(dt, now) {
     if (group === 'top' && past === 0) { flight.hero(dt, air, flight.writing || !steer || (mouse.y < spots.knobs.bottom + 40 && mouse.x > spots.knobs.left - 60) ? null : steer); owner = flight.me; }
     else if (group === 'leap') { const g = nib(), hit = flight.leap(L, dt, air, { ...g, s: size, a: -0.95 }, surface, spots.line); owner = L < LEAP.land + 0.6 ? flight.me : null; if (hit.hit) { ring = { x: hit.x, y: hit.y, t: 0 }; const hue = (c, k) => `rgb(${[0, 1, 2].map(i => Math.round(255 * mix(tone.ground[i], c[i], k))).join()})`, shades = [hue([1, 1, 1], 0.6), hue([1, 0.86, 0.80], 0.5), hue([0.96, 0.93, 1], 0.5), hue(tone.sky, 0.36), hue([0.86, 0.52, 0.62], 0.36), hue(tone.sky, 0.55)]; for (let i = 0; i < 34; i++) { const q = -Math.PI * (0.08 + 0.84 * Math.random()), v = H * (0.16 + 0.62 * Math.random() ** 1.6), warm = i % 3; dust.ball(hit.x + Math.cos(q) * 30, hit.y + 26 - Math.random() * 14, { vx: Math.cos(q) * v * 0.8, vy: Math.sin(q) * v, r: 3 + Math.random() * 8 * (H / 900), life: 0.8 + Math.random() * 0.7, light: shades[warm], shade: shades[3 + warm], fall: H * 0.95, drag: 1.1 }); } dust.puff(hit.x, hit.y - 10, { n: 40, speed: 300 }); } }
     else if (group === 'about' && past === 0) {
-      const k = s < 0.2 ? 0 : s < 0.546 ? 1 : 2, tint = k < 2 ? INKS[k] : PAINTS[Math.floor(s * 34) % PAINTS.length], idle = { x: art.x + art.w * (H > W ? 0.03 : -0.02), y: art.y + art.w * (H > W ? 0.94 : 0.84) + Math.sin(clock * 1.1) * 5 };
-      flight.pen(dt, air, busy ? { ...nib(), s: size * (k === 2 ? 1.12 : k ? 0.94 : 0.82), a: -0.95, busy: true, tint, amount: k ? 0.95 : 0.55 } : { ...idle, s: size, a: -1.12 + Math.sin(clock * 0.8) * 0.03, busy: false, tint: PAINTS[1], amount: 0.8, stiff: 4 });
+      const k = s < 0.2 ? 0 : s < 0.546 ? 1 : 2, tint = k < 2 ? INKS[k] : PAINTS[Math.floor(s * 34) % PAINTS.length], home = spots.nook ?? { x: -size * 2300 - 40, y: art.y + art.w * 0.7, s: size, a: -0.5 }, out = busy ? null : outing(), [ox, oy] = out ? along([[home.x, home.y], ...OUT.ways[out.k % OUT.ways.length].map(([x, y]) => [art.x + x * art.w, art.y + y * art.w]), [home.x, home.y]], mix(out.u, soft(out.u), 0.6)) : [0, 0];      // in a small window there is no place for it but outside
+      flight.pen(dt, air, busy ? { ...nib(), s: size * (k === 2 ? 1.12 : k ? 0.94 : 0.82), a: -0.95, busy: true, tint, amount: k ? 0.95 : 0.55 } : out ? { x: ox, y: oy, s: out.u > 0.08 && out.u < 0.86 ? size : home.s, a: out.u > 0.1 && out.u < 0.84 ? -0.95 : home.a - 0.2, busy: false, tint: INKS[0], amount: 0.8, stiff: 14 }
+        : { x: home.x, y: home.y + Math.sin(clock * 1.1) * 5, s: home.s, a: home.a + Math.sin(clock * 0.8) * 0.03, busy: false, tint: PAINTS[1], amount: 0.8, stiff: 5 });
+      if (out) for (let n = dt * 46; Math.random() < n; n--) dust.add(flight.broom.x + (Math.random() - 0.5) * 60 * size / 0.225, flight.broom.y + (Math.random() - 0.5) * 50, { vx: (Math.random() - 0.5) * 120, vy: -20 - Math.random() * 90, life: 0.5 + Math.random() * 0.7, size: Math.random() < 0.3 ? 1 : 0, color: ['#7f8df4', '#ffd257', '#b9b8ff', '#5b6ae0'][Math.floor(Math.random() * 4)], fall: 130 });
       if (busy && runs && Math.random() < dt * 14) dust.add(flight.broom.x, flight.broom.y, { vx: (Math.random() - 0.5) * 70, vy: -30 - Math.random() * 60, life: 0.5, size: 0, color: `rgb(${tint.map(v => Math.round(v * 255)).join()})` });
     } else if (group === 'drive' && drive?.baked && drive.painting && t < 5.1) {
       const b = drive.brush(t), big = (H * 0.236 * 0.86) / 372;
@@ -254,7 +283,7 @@ function tick(dt, now) {
   const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); 
   /* what a page has to show is over: from now on it says how to go on; `more`: a list that is longer than the window goes on itself */
   more = !inFilm && footTop > H + 8;
-  const over = !root.classList.contains('cut') && !early && pages.resting && !pages.last && (!inFilm || past < 1) && (group === 'top' ? !flight || flight.rested > 0.9 : group === 'stars' && inFilm ? stars.done || pages.calm > 7 : inFilm ? Math.abs(pages.place - Math.round(pages.place)) < 1e-3 : more ? past < spots.made + 6 && pages.calm > 0.4 : footTop > H * 0.8);
+  const over = !root.classList.contains('cut') && !early && !pages.wishing && pages.resting && !pages.last && (!inFilm || past < 1) && (group === 'top' ? !flight || flight.rested > 0.9 : group === 'stars' && inFilm ? stars.done || pages.calm > 7 : inFilm ? Math.abs(pages.place - Math.round(pages.place)) < 1e-3 && (group !== 'about' || after > OUT.home) : more ? past < spots.made + 6 && pages.calm > 0.4 : footTop > H * 0.8);
   if (next.classList.contains('on') !== over) next.classList.toggle('on', over); if (next.classList.contains('pale') !== pale) next.classList.toggle('pale', pale);
   bar.tick(dt, !over); if (pages.page !== kept) { kept = pages.page; keep('sessionStorage', 'at', kept); }
 }

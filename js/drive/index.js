@@ -296,11 +296,11 @@ export async function createDrive(canvas, { still = false } = {}) {
 
   /* the film for nobody: what it takes is got ready before somebody watches */
   const FILM = [[1.2, CUES.hour], [3.8, CUES.hour, 0, EARLY] /* and a look indoors */, [9.6, CUES.hour], [14, CUES.hour], [THINK + 0.6, CUES.hour], [GO + 0.4, CUES.hour], [CLIMB[0] + 0.9, CUES.hour], [AGAIN[0] + 0.4, 18.8], [LIGHTS[0] + 0.7, 19.6], [SWAP + 0.4, 21.6], [SEEK[0] + 2, 21.6], [SEEK[1] + 0.9, 21.6], [END, 21.6], [END, 21.6, 1.2]];
-  const tries = rehearsal(gl), front = { x: 0, y: 0 }, show = ([t, hour, dusk = 0, indoors = false]) => { let set = false; return () => { if (!set) { set = true; seenAt = t; world(0, t); } if (indoors && homes) dry = { list: [model ??= homes.model()], within: null }; try { paint(t, front, hour, dusk); } finally { dry = null; } }; }; let primed = false, tried = 0, model = null;
+  let rehearsed = false, busy = false; const tries = rehearsal(gl), front = { x: 0, y: 0 }, show = ([t, hour, dusk = 0, indoors = false]) => { let set = false; return () => { if (!set) { set = true; seenAt = t; world(0, t); } if (indoors && homes) dry = { list: [model ??= homes.model()], within: null }; try { paint(t, front, hour, dusk); } finally { dry = null; } }; }; let primed = false, tried = 0, model = null;
   const anew = shade => { posed = empty = false; ride = mind = null; start = extra = 0; hazeAt = moodAt = -1; dark.forget(); return R.ready(shade ? mood(CUES.hour).dir : null, [ground], greens); };
 
   const api = {
-    get baked() { return baked; }, get mind() { return mind; }, get ride() { return ride; }, get job() { return job; }, traffic: T, renderer: R,
+    get baked() { return baked; }, /** The large programs have been used once: the film can begin without a halt. */ get rehearsed() { return rehearsed; }, /** The card is learning the programs just now, for the first time, and pictures come late: nothing should move much. */ get strains() { return busy && tries.cost > 45; }, get cost() { return [busy, tries.cost]; }, get mind() { return mind; }, get ride() { return ride; }, get job() { return job; }, traffic: T, renderer: R,
     /** What the search has to say: how many crossings it has looked at, and the length of the way in km once that is known. `stage`: 0 searching, 1 found. */
     /** Whether the back of the island is there as well. */
     get complete() { return !!rear; },
@@ -311,8 +311,8 @@ export async function createDrive(canvas, { still = false } = {}) {
     warm() { return (baked ||= bakeSome(still ? 128 : 3)); },
     /** Go through the whole film once, unseen and on one pixel, as long as `go()` is true: afterwards nothing has to be got ready while somebody is watching. The large programs come first, in a `lull` { fall, rise, rest } of the page that is being looked at. */
     async rehearse(go, lull) {
-      try { await lull.fall(); if (go()) { R.painter.prime(); primed = true; await tries.walk([show(FILM[1]), show([SWAP + 0.4, 21.6])], go, lull.fall, true); } } finally { lull.rise(); }
-      if (go() && await tries.walk(FILM.map(show), go, lull.rest)) tried = FILM.length; if (go()) await breath(); for (const _ of anew(go())) { await breath(); if (!go()) break; }
+      busy = true; try { await lull.fall(); if (go()) { R.painter.prime(); primed = true; await tries.walk([show(FILM[1]), show([SWAP + 0.4, 21.6])], go, lull.fall, true, lull.hurry); } } finally { rehearsed = true; lull.rise(); }
+      if (go() && await tries.walk(FILM.map(show), go, lull.rest)) tried = FILM.length; busy = false; if (go()) await breath(); for (const _ of anew(go())) { await breath(); if (!go()) break; }
       if (go()) { await backs; while (go() && fit) { await lull.rest(); equip(); await breath(); } }
     },
     /** The next piece of the film at once, if there has been no time for it before: for the moment in which the finished painting stands still. False when nothing is left to do. */

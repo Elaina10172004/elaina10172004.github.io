@@ -25,7 +25,7 @@ export function createFeel() {
 
 /**
  * `films`: seconds of film of every page on the stage; the first has none. `below`: elements further down the document, a page each.
- * `marks`: places in the middle of a page, in pages, where a push stops on its way to the next one.
+ * `marks`: places in the middle of a page, or at its end, in pages, where a push stops on its way to the next one.
  * `ready(i)`: whether the film of page i can run yet; `busy(e)`: this touch is meant for something else; `cut(f)`: run f, which jumps to another place, and hide the jump.
  */
 export function createPages({ stage, films, marks = [], below, still = false, ready = () => true, busy = () => false, cut = f => f() }) {
@@ -48,11 +48,12 @@ export function createPages({ stage, films, marks = [], below, still = false, re
     if (dir > 0) {
       paused = false;
       if (goal !== null && goal < q) { u = v * long(); goal = null; on = true; push = power; return; }       // it was on its way back: go on from here
+      if (goal !== null && goal === Math.round(goal) && goal < F - 1) { const i = goal + 1; if (ready(i)) goal += 0.6 / films[i]; else wish = true; on = true; push = Math.max(push, power); return; }      // on its way to the end of a page: the next one begins
       const at = goal !== null ? Math.floor(goal + EPS) + 1 : on ? Math.ceil(q - EPS) : -1;                  // the page whose film is still running
       if (at >= F - 1 || (at < 0 && Math.round(q) === F - 1)) { glide(tops[0]); return; }
       if (at < 0) { const i = Math.round(q) + 1; if (!ready(i)) { wish = true; return; } on = true; push = power; return; }
       if (goal === null && !ready(at)) return;                                                             // it is still waiting for its picture, and then begins by itself
-      const mark = marks.find(m => m > (goal ?? q) + EPS && m < at); if (goal === null) v = u / long(); goal = mark ?? (ready(at + 1) ? at + 0.6 / films[at + 1] : at); wish = !mark && !ready(at + 1); on = true; push = Math.max(push, power);
+      const mark = marks.find(m => m > (goal ?? q) + EPS && m <= at); if (goal === null) v = u / long(); goal = mark ?? (ready(at + 1) ? at + 0.6 / films[at + 1] : at); wish = !mark && !ready(at + 1); on = true; push = Math.max(push, power);
     } else {
       const to = goal !== null && goal < q ? Math.round(goal) - 1 : Math.ceil(q - EPS) - 1; if (to < 0) return; if (goal === null) v = u / long(); goal = to; on = false; u = 0; push = 0;
     }
@@ -95,7 +96,7 @@ export function createPages({ stage, films, marks = [], below, still = false, re
     set held(h) { drag = h; if (h || y > 1) return; const to = goal ?? q; on = to % 1 > EPS && to % 1 < 1 - EPS; u = 0; if (goal === null) { v = 0; if (!on) q = Math.round(q); } else if (!on) goal = Math.round(goal); },
     turn, jump, measure, /** The finger that is down has something else to do. */ drop: lift,
     /** The page somebody has jumped to while its picture was still being built, or −1: the jump comes as soon as it is there. */
-    get awaited() { return later; },
+    get awaited() { return later; }, /** Somebody has pushed, and the next page is not ready yet. */ get wishing() { return wish; },
     /** To page `i`: the next one is turned to, any other is cut to, and plays from its beginning. */
     go(i) {
       const at = Math.ceil(q - EPS), here = y <= 1 && !slide; later = -1;

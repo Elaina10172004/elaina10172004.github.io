@@ -40,13 +40,15 @@ void main(){
 /* Everything meets here: pencil, brush strokes that uncover the picture area by area, and ink on top. */
 const PAGE_VERT = `#version 300 es
 out vec2 vP; void main(){ vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vP = vec2(q.x, 1. - q.y); gl_Position = vec4(q * 2. - 1., 0, 1); }`;
-const PAGE_FRAG = `#version 300 es
+const WIPED = 36, PAGE_FRAG = `#version 300 es
 precision highp float;
 uniform highp usampler2D uCells; uniform highp sampler2D uTable; uniform sampler2D uArt, uMarks;
-uniform float uSize, uGrid, uPaint, uPencil; uniform vec3 uInk, uBlue, uGold, uLens;
+uniform float uSize, uGrid, uPaint, uPencil; uniform vec3 uInk, uBlue, uGold; uniform vec4 uWiped[${WIPED}], uBox; uniform int uCount;
 in vec2 vP; out vec4 color;
 ${NOISE}
 vec4 row(int i){ return texelFetch(uTable, ivec2(i & 63, i >> 6), 0); }
+/* Lines of a pencil across the direction n, the thicker the darker it is meant to be. */
+float hatch(vec2 P, vec2 n, float gap, float dark){ float w = abs(fract(dot(P, n) / gap + (noise(P * .012 + n * 9.) - .5) * 1.7) - .5) * 2., t = 1. - .60 * dark; return smoothstep(t - .16, t + .16, w) * smoothstep(0., .12, dark) * smoothstep(.12, .5, noise(vec2(dot(P, n) * .35, dot(P, vec2(-n.y, n.x)) * .02)) + dark * .3); }
 void main(){
   vec2 P = vP * uSize, uv = vP; float grain = noise(gl_FragCoord.xy * .62) * .5 + noise(gl_FragCoord.xy * .21 + 9.) * .5;
   uint id = texelFetch(uCells, clamp(ivec2(uv * uGrid), ivec2(0), ivec2(int(uGrid) - 1)), 0).r;
@@ -64,13 +66,17 @@ void main(){
   // the paint stops short of the picture's own frame, unevenly
   vec2 q = min(P, uSize - P), hairs = vec2(noise(P * vec2(.010, .075)) * 40. + noise(P * vec2(.03, .33)) * 16., noise(P * vec2(.075, .010)) * 40. + noise(P * vec2(.33, .03)) * 16.);
   float frame = smoothstep(0., 5., q.x - hairs.x + 6.) * smoothstep(0., 5., q.y - hairs.y + 6.);
-  // the pointer is a lens: under it the paint gives way to the drawing
-  float lens = uLens.z > 0. ? smoothstep(uLens.z, uLens.z - 26., length(P - uLens.xy) + (noise(P * .05) - .5) * 34.) : 0.;
+  // whatever passes over the finished picture wipes the paint aside: the drawing lies open there until the paint has flowed together again
+  float lens = 0.;
+  if (uCount > 0 && P.x > uBox.x && P.y > uBox.y && P.x < uBox.z && P.y < uBox.w) { float d = 1e4;
+    for (int i = 0; i < uCount; i++) { vec4 a = uWiped[i], b = a.w > .5 ? uWiped[i + 1] : a; vec2 ab = b.xy - a.xy; float k = clamp(dot(P - a.xy, ab) / max(dot(ab, ab), 1e-3), 0., 1.); d = min(d, length(P - a.xy - ab * k) - mix(a.z, b.z, k)); }
+    lens = 1. - smoothstep(-24., 0., d + (noise(P * .05) - .5) * 34. + (noise(P * .21 + 7.) - .5) * 13.); }
   cover *= 1. - lens;
   vec4 art = texture(uArt, uv), m = texture(uMarks, uv);
   float a = art.a * cover * frame, ring = cover * (1. - cover) * 4.;
   vec3 paint = art.rgb / max(art.a, .001); paint *= 1. - .10 * wet - .16 * ring - .05 * clamp(layers - 1., 0., 1.) * wet; paint *= 1. + (noise(P * .02) - .5) * .035;
   float pencil = min(m.a, 1.) * smoothstep(.30, .62, grain + m.a * .22) * mix(uPencil, .95, lens) * frame;
+  if (lens > 0.) { float dark = art.a * (1. - dot(art.rgb / max(art.a, .001), vec3(.30, .59, .11))); pencil = max(pencil, lens * frame * smoothstep(.22, .56, grain + .12) * max(.86 * max(hatch(P, vec2(.62, .785), 9.5, smoothstep(.09, .62, dark)), hatch(P, vec2(.17, .985), 11., smoothstep(.42, .95, dark))), .50 * smoothstep(.40, .92, dark))); }      // the shadows were hatched before they were painted
   vec3 c = uBlue * pencil; float al = pencil;
   c = c * (1. - a) + paint * a; al = al * (1. - a) + a;
   float ink = m.r * smoothstep(.02, .22, m.r * 1.2 - grain * .24) * frame, gold = m.g * frame * (1. - a);
@@ -143,7 +149,7 @@ export async function createPortrait(canvas, urls) {
   path.sort((a, b) => a[0] - b[0]);
 
   /* ---- GL ---- */
-  await breath(); const count = seg.length / 9;
+  await breath(); const lines = seg.length / 9;
   const vao = gl.createVertexArray(), none = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(seg), gl.STATIC_DRAW);
   [[0, 4, 0], [1, 4, 16], [2, 1, 32]].forEach(([i, n, at]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 36, at); gl.vertexAttribDivisor(i, 1); });
   const texture = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter === gl.LINEAR_MIPMAP_LINEAR ? gl.LINEAR : filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
@@ -153,32 +159,43 @@ export async function createPortrait(canvas, urls) {
   await feed(gl, 2, art);
   const sheet = texture(3, gl.LINEAR), frame = gl.createFramebuffer();
 
-  let size = 0, pixels = 0, shown = 0, clock = 0, last = '', beat = -1;
-  const lens = { x: 0, y: 0, r: 0, want: 0 };
+  let size = 0, pixels = 0, shown = 0, clock = 0, last = '', beat = -1, drawn = '', turn = 0;
+  /* What wipes the paint aside: the broom, a hand, and a breath of wind now and then. Each has a head, and behind it the places it has just been to, which close again. */
+  const LIFE = 0.95, STEP = 0.06, wipers = {}, wiped = new Float32Array(WIPED * 4), box = [0, 0, 0, 0]; let count = 0, trails = 0;
+  function gather(dt) {
+    count = trails = 0; box[0] = box[1] = 1e4; box[2] = box[3] = -1e4; const put = (x, y, r, on) => { if (count >= WIPED) return; wiped.set([x, y, r, on ? 1 : 0], count++ * 4); const m = Math.max(r, 0) + 26; box[0] = Math.min(box[0], x - m); box[1] = Math.min(box[1], y - m); box[2] = Math.max(box[2], x + m); box[3] = Math.max(box[3], y + m); };
+    for (const w of Object.values(wipers)) {
+      w.r += (w.want - w.r) * (1 - Math.exp(-dt * 9)); if (!w.want && w.r < 1) w.r = 0; w.trail = w.trail.filter(p => (p.age += dt) < LIFE); const p0 = w.trail[0]; w.next -= dt;
+      if (w.want && w.r > 12 && w.next <= 0 && (!p0 || Math.hypot(p0.x - w.x, p0.y - w.y) > 5)) { w.trail.unshift({ x: w.x, y: w.y, r: w.r, age: 0 }); w.next = STEP; }
+      const n = w.trail.length; trails += n; if (w.r) put(w.x, w.y, w.r, n > 0 && !!w.want); w.trail.forEach((p, i) => put(p.x, p.y, p.r * (1 - (p.age / LIFE) ** 1.8), i < n - 1));
+    }
+    if (count) wiped[(count - 1) * 4 + 3] = 0;
+  }
   function draw() {
-    const boil = shown > 0.004 && shown < 1 || lens.r > 1 ? beat % 3 : 0, aa = (0.6 * SIZE) / pixels;
+    const boil = shown > 0.004 && shown < 1 || count ? beat % 3 : 0, aa = (0.6 * SIZE) / pixels, same = [shown, boil, pixels].join();
     gl.viewport(0, 0, pixels, pixels);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (same !== drawn) { drawn = same; gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(marks.p); gl.bindVertexArray(vao); gl.enable(gl.BLEND); gl.blendEquationSeparate(gl.MAX, gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
     gl.uniform1f(marks.u.uAt, shown); gl.uniform1f(marks.u.uSize, SIZE); gl.uniform1f(marks.u.uAa, aa); gl.uniform1f(marks.u.uBoil, boil);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND); gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(page.p); gl.bindVertexArray(none);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lines); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(page.p); gl.bindVertexArray(none);
     gl.uniform1i(page.u.uCells, 0); gl.uniform1i(page.u.uTable, 1); gl.uniform1i(page.u.uArt, 2); gl.uniform1i(page.u.uMarks, 3);
     const paint = shown >= 1 ? 1 : clamp((shown - PAINT[0]) / (PAINT[1] - PAINT[0]), 0, 0.9999), rough = clamp((shown - 0.3) / 0.5);
     gl.uniform1f(page.u.uSize, SIZE); gl.uniform1f(page.u.uGrid, H); gl.uniform1f(page.u.uPaint, paint); gl.uniform1f(page.u.uPencil, 0.95 * (1 - rough * rough * (3 - 2 * rough) * 0.9));
-    gl.uniform3fv(page.u.uInk, tone.ink); gl.uniform3f(page.u.uBlue, ...[[0.36, 0.44, 0.93], [0.52, 0.60, 1.0]].reduce((a, b) => a.map((v, i) => mix(v, b[i], tone.dark)))); gl.uniform3fv(page.u.uGold, tone.gold); gl.uniform3f(page.u.uLens, lens.x, lens.y, lens.r);
+    gl.uniform3fv(page.u.uInk, tone.ink); gl.uniform3f(page.u.uBlue, ...[[0.36, 0.44, 0.93], [0.52, 0.60, 1.0]].reduce((a, b) => a.map((v, i) => mix(v, b[i], tone.dark)))); gl.uniform3fv(page.u.uGold, tone.gold); gl.uniform1i(page.u.uCount, count); if (count) { gl.uniform4fv(page.u.uWiped, wiped); gl.uniform4fv(page.u.uBox, box); }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   return {
-    get shown() { return shown; },
+    get shown() { return shown; }, /** The paint is still flowing together somewhere. */ get stirs() { return trails > 0; }, /** Size of the picture in its own units, and how far the widest wipe opens, 0 to 1. */ get open() { return Math.max(0, ...Object.values(wipers).map(w => w.r)) / 146; },
     resize() {
-      size = canvas.clientWidth; pixels = Math.max(2, Math.round(size * Math.min(devicePixelRatio || 1, 2))); canvas.width = canvas.height = pixels; last = '';
+      size = canvas.clientWidth; pixels = Math.max(2, Math.round(size * Math.min(devicePixelRatio || 1, 2))); canvas.width = canvas.height = pixels; last = drawn = '';
       gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, pixels, pixels, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sheet, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
-    rehearse: go => rehearsal(gl).walk([() => { const was = shown; shown = 0.9; draw(); shown = was; last = ''; }], go),
-    setLens(x, y, on) { if (on) { lens.x = (x / size) * SIZE; lens.y = (y / size) * SIZE; } lens.want = on ? 146 : 0; },
+    rehearse: go => rehearsal(gl).walk([() => { const was = shown; shown = 0.9; draw(); shown = was; last = drawn = ''; }], go),
+    /** `who` wipes at (x, y), in pixels from the corner of the picture, as wide as `r`, in units of the picture; with r = 0 it has gone. */
+    wipe(who, x, y, r) { const w = wipers[who] ??= { x: 0, y: 0, r: 0, want: 0, next: 0, trail: [] }; if (r) { const X = (x / size) * SIZE, Y = (y / size) * SIZE; if (w.want && w.r > 12 && w.next > 0 && Math.hypot(X - w.x, Y - w.y) > w.r * 1.6) w.next = 0; w.x = X; w.y = Y; } w.want = r; },
     /** Where the pen is, averaged over a moment: dozens of strokes a second would only make it tremble. */
     tip() {
       let x = 0, y = 0, s = 0, lo = 0, hi = path.length; while (lo < hi) { const m = (lo + hi) >> 1; if (path[m][0] < shown) lo = m + 1; else hi = m; }
@@ -187,9 +204,8 @@ export async function createPortrait(canvas, urls) {
     },
     update(target, dt, instant, calm) {
       if (!calm) clock += dt; shown = instant ? target : shown + (target - shown) * (1 - Math.exp(-dt * 7)); if (Math.abs(target - shown) < 0.0004) shown = target;
-      lens.r += (lens.want - lens.r) * (1 - Math.exp(-dt * 9)); if (!lens.want && lens.r < 1) lens.r = 0;
-      beat = Math.floor(clock * 6);
-      const key = [shown.toFixed(5), lens.r.toFixed(1), lens.r ? lens.x.toFixed(1) + lens.y.toFixed(1) : '', (shown > 0 && shown < 1) || lens.r > 1 ? beat : 0, tone.ink.map(v => Math.round(v * 64)).join()].join('|');
+      gather(dt); beat = Math.floor(clock * 6); if (trails && dt > 0) turn++;
+      const key = [shown.toFixed(5), turn, count ? [...wiped.subarray(0, 3)].map(v => v.toFixed(1)).join() : '', (shown > 0 && shown < 1) || count ? beat : 0, tone.ink.map(v => Math.round(v * 64)).join()].join('|');
       if (key !== last) { last = key; draw(); }
     },
   };

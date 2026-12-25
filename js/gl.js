@@ -45,7 +45,7 @@ const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElement
 /** A graphics card gets a way of drawing ready when it is used for the first time, and that takes a moment. So every way that some functions, the `shows`, draw
  *  with is used once beforehand, on a single pixel, while nobody sees it. What has been done is remembered: it can be broken off and taken up again. */
 export function rehearsal(gl) {
-  const seen = new Set(), ids = new Map(), id = p => { if (!ids.has(p)) ids.set(p, ids.size); return ids.get(p); }; let large = false, program = 0, target = 0, blends = false, how = '', left = 0;
+  const seen = new Set(), ids = new Map(), id = p => { if (!ids.has(p)) ids.set(p, ids.size); return ids.get(p); }; let large = false, program = 0, target = 0, blends = false, how = '', left = 0, cost = 0;
   const step = (show, most, chief) => {
     const was = WATCHED.map(n => [n, gl[n], Object.hasOwn(gl, n)]), call = Object.fromEntries(was); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1); left = most;
     const watch = (n, note) => { gl[n] = (...a) => { note(...a); return call[n].apply(gl, a); }; };
@@ -56,8 +56,9 @@ export function rehearsal(gl) {
   /* go on only when the card has finished: whoever asks it something before that has to stand and wait */
   const idle = async () => { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); for (let i = 0; f && i < 90; i++) { await frame(); if (gl.isContextLost() || gl.getSyncParameter(f, gl.SYNC_STATUS) === gl.SIGNALED) break; } gl.deleteSync(f); };
   return {
-    /** One a frame, and every time only when `wait()` has resolved, as long as `go()` is true; says whether it has got to the end. `chief`: just the large programs, which hold the card up for so long that it can be seen unless nothing moves. */
-    async walk(shows, go = () => true, wait = null, chief = false) { for (const show of shows) for (let n = -1; n < seen.size;) { await wait?.(); await frame(); if (!go()) return false; n = seen.size; step(show, 1, chief); await idle(); } return true; },
+    /** One a frame, and every time only when `wait()` has resolved, as long as `go()` is true; says whether it has got to the end. `chief`: just the large programs, which hold the card up for so long that it can be seen unless nothing moves; `hurry()`: somebody is waiting, everything at once. */
+    async walk(shows, go = () => true, wait = null, chief = false, hurry = () => false) { for (const show of shows) for (let n = -1; n < seen.size;) { await wait?.(); await frame(); if (!go()) return false; n = seen.size; const t = performance.now(); step(show, hurry() ? 1e9 : 1, chief); await idle(); cost += (performance.now() - t - cost) * 0.3; } return true; },
+    /** How long a step has taken of late, in ms: one or two pictures if the browser remembers these programs from an earlier visit. */ get cost() { return cost; },
     /** All that is new in `show` at once, for a moment in which the picture stands still anyway. */
     rush(show) { step(show, 1e9, false); },
   };
