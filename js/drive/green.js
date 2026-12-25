@@ -17,9 +17,9 @@ export const HABIT = {
 };
 
 export class Green {
-  constructor(k, roll, room = 3e5) { this.k = k; this.roll = roll; this.buf = new ArrayBuffer(room * 28); this.f = new Float32Array(this.buf); this.i = new Int8Array(this.buf); this.u = new Uint8Array(this.buf); this.n = 0; this.tails = []; }
-  /** Leaves that can be taken off again, with the door they hang on: a small list of their own for every house. */
-  apart(no, f) { if (!no) { f(); return; } const { buf, f: a, i, u, n } = this, t = this.tails[no] ??= new Green(this.k, this.roll, 400); Object.assign(this, { buf: t.buf, f: t.f, i: t.i, u: t.u, n: t.n }); f(); Object.assign(t, { buf: this.buf, f: this.f, i: this.i, u: this.u, n: this.n }); Object.assign(this, { buf, f: a, i, u, n }); }
+  constructor(k, roll, room = 3e5) { this.k = k; this.roll = roll; this.buf = new ArrayBuffer(room * 28); this.f = new Float32Array(this.buf); this.i = new Int8Array(this.buf); this.u = new Uint8Array(this.buf); this.n = 0; this.tails = []; this.vines = []; }
+  /** Leaves that turn with the door they hang on, at `at`, a door of house `no`: a small list of their own. */
+  apart(no, at, f) { if (!no) { f(); return; } const { buf, f: a, i, u, n } = this, t = new Green(this.k, this.roll, 90); this.tails.push(t); t.of = no; t.at = this.k.spot(...at); Object.assign(this, { buf: t.buf, f: t.f, i: t.i, u: t.u, n: 0 }); f(); Object.assign(t, { buf: this.buf, f: this.f, i: this.i, u: this.u, n: this.n }); Object.assign(this, { buf, f: a, i, u, n }); }
   /** One dab, in the kit's present frame. `form`: size in metres (its half), width, openness, how loose it hangs; a fifth entry lays it flat on what it looks away from. */
   dab(x, y, z, nx, ny, nz, c, kind, size, wide = 1, open = 1, loose = 0, flat = false) {
     if (this.mute) return;                                                    // already drawn by somebody else
@@ -98,10 +98,16 @@ export class Green {
     for (let i = 0; i < A * blooms; i++) { const [x, z, v] = place(); this.dab(x, y + h * (0.65 + 0.55 * q()), z, nx * v * 0.5 + (q() - 0.5) * 0.8, 0.9, nz * v * 0.5 + (q() - 0.5) * 0.8, this.hue(petals, 0.07), q() < 0.65 ? DAB.blossom : DAB.spot, size * (0.55 + 0.4 * q()), 1, 1, 0.25); }
     for (let i = 0; i < l * hang * 14; i++) { const t = q(), d = q() * hang; this.dab(x0 + (x1 - x0) * t - nx * wide * 0.52, y - d * 0.55 + 0.05, z0 + (z1 - z0) * t - nz * wide * 0.52, -nx, 0.2 - d, -nz, q() < 0.3 ? this.hue(petals, 0.07) : this.hue(kind, 0.1), q() < 0.3 ? DAB.spot : Math.floor(q() * 4), size * (0.7 + 0.4 * q()), 0.8, 0.9 - 0.3 * d, 0.4); } return this;
   }
-  /** Creepers on a wall (x along it, y up, +z away from it): `way` a list of [x, y] where the stem runs, `wide` how far the leaves reach. */
-  creeper(way, wide = 0.55, { kind = 'deep', dense = 60, size = 0.085, z = 0.05, petals = null } = {}) {
-    const q = this.roll, k = this.k; k.fine(() => { k.use('bark', '#6d5248'); k.pipe(way.map(p => [p[0], p[1], z]), t => 0.035 - 0.02 * t, 4, { w: 0 }); });
-    for (let i = 1; i < way.length; i++) { const a = way[i - 1], b = way[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), W = wide * (0.6 + 0.8 * q()); for (let j = 0; j < l * W * 2 * dense; j++) { const t = q(), g = (q() + q() + q() - 1.5) / 1.5, x = a[0] + (b[0] - a[0]) * t + g * W * 1.1, y = a[1] + (b[1] - a[1]) * t + (q() - 0.5) * W; this.dab(x, y, z + 0.05 + 0.10 * q(), (q() - 0.5) * 0.9, 0.25 - 0.8 * q(), 0.8, petals && q() < 0.16 ? this.hue(petals, 0.07) : this.hue(kind, 0.12), petals && q() < 0.16 ? DAB.spot : Math.floor(q() * 4), size * (0.7 + 0.7 * q()), 0.95, 0.72 + 0.28 * q(), 0.12); } } return this;
+  /** Creepers on a wall (x along it, y up, +z away from it): `way` a list of [x, y] where the stem runs, `wide` how far the leaves reach. `beside`: the x of every point where it runs instead, past a door, with as many leaves as before; `edge`: where the wall ends. */
+  creeper(way, wide = 0.55, { kind = 'deep', dense = 60, size = 0.085, z = 0.05, petals = null, beside = null, edge = 99 } = {}) {
+    const q = this.roll, k = this.k, from = this.n, X = i => beside?.[i] ?? way[i][0], on = x => (Math.abs(x) > edge ? Math.sign(x) * (edge - (Math.abs(x) - edge) * 0.6) : x); k.fine(() => { k.use('bark', '#6d5248'); k.pipe(way.map((p, i) => [X(i), p[1], z]), t => 0.035 - 0.02 * t, 4, { w: 0 }); });
+    for (let i = 1; i < way.length; i++) { const a = way[i - 1], b = way[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), W = wide * (0.6 + 0.8 * q()); for (let j = 0; j < l * W * 2 * dense; j++) { const t = q(), g = (q() + q() + q() - 1.5) / 1.5, x = on(X(i - 1) + (X(i) - X(i - 1)) * t + g * W * 1.1), y = a[1] + (b[1] - a[1]) * t + (q() - 0.5) * W; this.dab(x, y, z + 0.05 + 0.10 * q(), (q() - 0.5) * 0.9, 0.25 - 0.8 * q(), 0.8, petals && q() < 0.16 ? this.hue(petals, 0.07) : this.hue(kind, 0.12), petals && q() < 0.16 ? DAB.spot : Math.floor(q() * 4), size * (0.7 + 0.7 * q()), 0.95, 0.72 + 0.28 * q(), 0.12); } } this.vines.push([from, this.n]); return this;
+  }
+  /** They are cut back wherever somebody goes in and out: a leaf before a door would hang in the air as soon as it opens. `holes`: see note() in kit.js. */
+  trim(holes) {
+    const doors = holes.filter(h => h.kind === 'door' || h.way); for (const [from, to] of this.vines) for (let i = from; i < to; i++) for (const d of doors) {
+      const [c, n, X, Y, Z] = d.m, dx = this.f[i * 7] - X, dz = this.f[i * 7 + 2] - Z, x = dx * c - dz * n - d.x, y = this.f[i * 7 + 1] - Y - d.s, z = dx * n + dz * c; if (z < -0.3 || z > 0.5 || Math.abs(x) > d.w / 2 || y > d.h + (d.rise ?? 0) * 0.7 || y < -0.1) continue; this.u[i * 28 + 20] = 0; break;
+    } return this;
   }
   /** Tufts of grass on a lawn. */
   grass(n, place, y, { size = 0.10, kind = 'lime' } = {}) { const q = this.roll; for (let i = 0; i < n; i++) { const p = place(q); if (p) this.dab(p[0], y + size * 0.55, p[1], (q() - 0.5) * 0.4, 1, (q() - 0.5) * 0.4, this.hue(kind, 0.12), DAB.grass, size * (0.7 + 0.7 * q()), 1, 0.8, 0.4); } return this; }
@@ -110,6 +116,6 @@ export class Green {
   /** Mixed thoroughly, so that any first part of them is a thinner picture of the whole. */
   data() {
     const w = new Uint32Array(this.buf, 0, this.n * 7), t = new Uint32Array(7), r = this.roll; for (let i = this.n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); if (i === j) continue; for (let q = 0; q < 7; q++) { t[q] = w[i * 7 + q]; w[i * 7 + q] = w[j * 7 + q]; w[j * 7 + q] = t[q]; } }
-    return { data: new Uint8Array(this.buf.slice(0, this.n * 28)), n: this.n, tails: this.tails.map(t => ({ data: new Uint8Array(t.buf.slice(0, t.n * 28)), n: t.n })) };
+    return { data: new Uint8Array(this.buf.slice(0, this.n * 28)), n: this.n, tails: this.tails.map(t => ({ data: new Uint8Array(t.buf.slice(0, t.n * 28)), n: t.n, of: t.of, at: t.at })) };
   }
 }

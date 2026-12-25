@@ -14,14 +14,22 @@ const AJAR = (h, i) => (own(h * 13 + 5, i) < 0.62 ? 0.62 + 0.36 * own(h, i * 3 +
 
 /** `ask(no)`: a promise of the rooms of a house, `hands`: how many of them can be asked for at a time; `live(no, lives)`: somebody lives there from now on, or, with null, no longer. */
 export function createHomes({ R, ask, hands = 1, live = () => {} }) {
-  const { gl, painter } = R, shells = [], homes = PLACES.map((p, i) => { const [w, d, top] = SIZE[i]; return { no: i + 1, name: p.name, box: [p.x - w / 2, 0, p.z - d / 2, p.x + w / 2, top, p.z + d / 2], stage: 0, clear: 0, age: 0, far: 1e9, want: 0, idle: 0 }; });
+  const { gl, painter } = R, shells = [], wreaths = [], homes = PLACES.map((p, i) => { const [w, d, top] = SIZE[i]; return { no: i + 1, name: p.name, box: [p.x - w / 2, 0, p.z - d / 2, p.x + w / 2, top, p.z + d / 2], stage: 0, clear: 0, age: 0, far: 1e9, want: 0, idle: 0 }; });
   let job = null, asking = 0, casts = null, clock = 0, shown = '', watched = 0, afoot = false, paced = false;
 
-  /** What stands around: a mesh, how much of it is drawn when all is closed, and where in it the parts lie that close the houses. */
-  const shell = (m, count, shuts) => { shells.push({ m, count, shuts }); };
+  /** What stands around: a mesh, how much of it is drawn when all is closed, and where in it the parts lie that close the houses. `hung`: the wreaths on their doors. */
+  const shell = (m, count, shuts, hung) => { shells.push({ m, count, shuts }); wreaths.push(...hung); };
   const without = (count, shuts, open) => { const cuts = [], runs = []; for (const h of open) { const q = shuts[h]; if (q) for (const j of [0, 2]) if (q[j + 1]) cuts.push([q[j], q[j + 1]]); } cuts.sort((a, b) => a[0] - b[0]); let at = 0; for (const [a, n] of cuts) { if (a > at) runs.push([at, a - at]); at = Math.max(at, a + n); } if (count > at) runs.push([at, count - at]); return runs; };
   /** Take the fronts off the houses that are open, for this picture. */
   function lids(open) { const key = open.join(); if (key === shown) return; shown = key; for (const s of shells) s.m.runs = open.length ? without(s.count, s.shuts, open) : null; }
+  /** A wreath turns with the leaf it hangs on. */
+  function wear(open) {
+    for (const w of wreaths) {
+      const h = open.includes(w.of) ? homes.find(q => q.no === w.of) : null; if (!h) { w.turn = null; continue; }
+      if (w.among !== h.things) { const g = h.things.find(q => q.kind === 'door' && q.out && q.moves && w.at.every((v, i) => v > Math.min(q.a[i], q.b[i]) - 0.15 && v < Math.max(q.a[i], q.b[i]) + 0.15)); w.among = h.things; w.leaf = g ? h.parts[g.moves[0]] : null; }
+      const p = w.leaf; w.turn = p ? [p.at[0], p.at[2], Math.cos(p.now), Math.sin(p.now) * p.axis[1]] : null;
+    }
+  }
   const away = (b, e) => Math.hypot(Math.max(b[0] - e[0], 0, e[0] - b[3]), Math.max(b[1] - e[1], 0, e[1] - b[4]), Math.max(b[2] - e[2], 0, e[2] - b[5]));
   /** Is a box, [x0, y0, z0, x1, y1, z1], in the picture? */
   const seen = (v, b) => { let out = 63; for (let i = 0; i < 8; i++) { const x = b[i & 1 ? 3 : 0], y = b[i & 2 ? 4 : 1], z = b[i & 4 ? 5 : 2], X = v[0] * x + v[4] * y + v[8] * z + v[12], Y = v[1] * x + v[5] * y + v[9] * z + v[13], Z = v[2] * x + v[6] * y + v[10] * z + v[14], W = v[3] * x + v[7] * y + v[11] * z + v[15]; let o = 0; if (X < -W) o |= 1; if (X > W) o |= 2; if (Y < -W) o |= 4; if (Y > W) o |= 8; if (Z < -W) o |= 16; if (Z > W) o |= 32; out &= o; if (!out) return true; } return false; };
@@ -74,7 +82,7 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
     clock += dt; watched = performance.now(); afoot = !!who?.foot; light = { dusk: hour > 12 ? 0.72 * ramp(16.4, 18.6, hour) - 0.36 * ramp(22, 24, hour) : 0.36 - 0.26 * ramp(0, 3, hour) - 0.08 * ramp(5, 7, hour), dir: mood.dir, up: unit((mood.sun[0] - 0.2) / 1.2) };
     const free = hands > 1 ? asking < hands && homes.filter(h => h.stage === 2).length < 2 : !asking && !job, next = () => (soon && free && homes.filter(h => h.stage > 0).length < most ? homes.filter(h => h.stage === 0) : []);
     if (!who) {
-      lids([]); for (const h of homes) h.idle = soon ? 0 : h.idle + dt; const old = homes.find(h => h.stage > 1 && h.idle > 45); if (old) drop(old);
+      lids([]); wear([]); for (const h of homes) h.idle = soon ? 0 : h.idle + dt; const old = homes.find(h => h.stage > 1 && h.idle > 45); if (old) drop(old);
       const h = next().sort((a, b) => FIRST.indexOf(a.no) - FIRST.indexOf(b.no))[0]; if (h) take(h); if (soon > 1) work(); return { list: [], within: null };
     }
     const { eye, ahead, view, fine, foot, to } = who; for (const h of homes) { h.far = away(h.box, eye); const c = [0, 1, 2].map(i => (h.box[i] + h.box[i + 3]) / 2 - eye[i]), l = Math.hypot(...c) || 1, front = (c[0] * ahead[0] + c[1] * ahead[1] + c[2] * ahead[2]) / l; const off = !foot && to?.length ? away(h.box, to) : 1e9; h.score = foot ? h.far - 9 * Math.max(0, front) - (h.no === to ? 40 : 0) : h.far * (1.6 - 0.6 * front) + (seen(view, h.box) ? 0 : 60) - (off < 8 ? 1e3 - off : 0); const near = foot ? h.far < (h.stage === 3 ? 48 : 42) || h.no === to : off < 8 || h.far * fine < (h.stage === 3 ? 0.085 : 0.062) && seen(view, h.box); h.want = near && h.stage >= 0; h.idle = near ? 0 : h.idle + dt; }
@@ -86,7 +94,7 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
       lamps(h, dt); motion(h, dt); send(h); const runs = [[h.moving[0], h.moving[1]]]; if (h.loose?.[1]) runs.push(h.loose); h.rooms.forEach(r => { if (r && seen(view, r.box)) runs.push(r.run); });
       list.push({ no: h.no, m: h.m, runs, state: h.state, leaves: h.leaves, glass: h.glass, clear: h.clear, within: inside, panes: shells.filter(s => s.panes !== false).map(s => { const q = s.shuts[h.no]; return q ? [s.m.vao, q[2], q[3], s.m.light] : null; }).filter(Boolean) });
     }
-    if (within) list.sort((a, b) => (b.within ? 1 : 0) - (a.within ? 1 : 0)); lids(list.length ? homes.filter(h => h.stage === 3 && list.some(l => l.no === h.no)).map(h => h.no) : []); paced = false; return { list, within };
+    if (within) list.sort((a, b) => (b.within ? 1 : 0) - (a.within ? 1 : 0)); const open = homes.filter(h => h.stage === 3 && list.some(l => l.no === h.no)).map(h => h.no); lids(open); wear(open); paced = false; return { list, within };
   }
   /* the reader has gone on to other pages: what nobody has looked at for a while gives its room back, unless she stands in it */
   setInterval(() => { if (!afoot && !job && performance.now() - watched > 45e3) for (const h of homes) if (h.stage > 1) drop(h); }, 15e3);

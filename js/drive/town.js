@@ -84,5 +84,5 @@ export function buildTown() {
   /* ---- the ground it all stands on ---- */
   let rock; say('slab', () => { rock = isle(k, g, P, roll); }); say('rockets', () => k.at(26.35, 13.08, 26.45, 0.42, () => rockets(k))); k.later(() => dormers(k, g)); say('plain sides', () => k.finish());
 
-  return { mesh: k.data(), greens: g.data(), lamps: S.lampSpots, glows: S.glows, clocks: H.clocks, holes: k.holes, spots: k.spots, lives: k.lives, rock };
+  return { mesh: k.data(), greens: g.trim(k.holes).data(), lamps: S.lampSpots, glows: S.glows, clocks: H.clocks, holes: k.holes, spots: k.spots, lives: k.lives, rock };
 }
