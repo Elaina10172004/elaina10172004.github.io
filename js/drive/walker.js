@@ -3,8 +3,9 @@
 import { Ground } from './tread.js';
 import { ROPE } from './yard.js';
 import { HALF } from './plan.js';
+import { createDoors, leaf } from './doors.js';
 
-const EYE = 1.5, WIDTH = 0.16, SPEED = 2.5, HASTE = 2.05, ARM = 1.9, LEAF = 0.03, TAU = Math.PI * 2;      // how high her eyes are; half of what she needs to pass; metres a second, and how much faster in a hurry; how far she reaches; half the thickness of a door
+const EYE = 1.5, WIDTH = 0.16, SPEED = 2.5, HASTE = 2.05, ARM = 1.9, TAU = Math.PI * 2;      // how high her eyes are; half of what she needs to pass; metres a second, and how much faster in a hurry; how far she reaches
 const HOP = 6.3, PULL = 18, DROP = 13, SOFT = 6.5, SINK = -30, HIGH = 42;      // metres a second a jump begins with, and what brings her back; the fastest she falls and how fast she arrives at most, for a witch comes down gently; how deep one falls out of the world, and how high above it one comes in again
 const GLIDE = 8.5, RUSH = 17, AWAY = 78, HUNG = 1.27, SLIM = [0.30, 0.20, 0.13, 0.08, 0.04];      // on the broom: metres a second, the same in a hurry, how far from the middle the wind turns her round, and the room she takes up there: how high, and half of how wide, at best and when it is narrow
 const LESS = 0.2, SPELL = 45, NOT = /^(seat|bed|swing|telescope|hammock|rock|ice)$/;      // what a potion makes of her, for how many seconds, and what is of no use to somebody so small
@@ -24,8 +25,8 @@ const SEAT = 1.1, BED = 0.92;
 /** `homes`: the houses (homes.js), `magic`: brooms and rockets (spells.js), `traffic`: who else is on the road, `tread()`: a promise of the ground of the whole island, `seat`: where on our car she sits. */
 export function createWalker({ homes, traffic: T, tread, seat, magic = null }) {
   const foot = { k: 0, eye: [0, 0, 0], yaw: 0, pitch: 0, roll: 0, fov: 1.12, under: false, veil: 0, size: 1, dim: 0 };      // size: 1, or less while she is small; dim: how dark it is; under: she leaves from below a roof; veil: how much of the picture a cloud covers
-  let state = 'off', way = 0, x = 0, z = 0, y = 0, tall = EYE, vx = 0, vz = 0, here = null, land = null, stride = 0, sway = 0, at = null, house = null, room = 0, glide = null, target = null, narrow = 1, zoom = 1, wide = 1.6, point = null, pushed = 0, slip = 0, events = [], cone = null, swings = 0;
-  let air = false, vy = 0, perch = false, loose = 0, deck = null, carry = null, soaked = false, clear = 9, brink = 0, given = 0, dip = 0, sag = 0, rest_ = 0, lost = 0, broom = null, hurry = 0, was = 0, bobbing = 0; const safe = [-14.5, 14.5];      // in the air, and how fast upwards; on something that is no floor, and how long she has to stay that way; on a car; what the car she jumped off still gives her; in the water; room above her; how long she has pushed towards an edge; the broom, once she has found it; the last place under the open sky where she stood
+  let state = 'off', way = 0, x = 0, z = 0, y = 0, tall = EYE, vx = 0, vz = 0, here = null, land = null, stride = 0, sway = 0, at = null, house = null, room = 0, glide = null, target = null, narrow = 1, zoom = 1, wide = 1.6, point = null, slip = 0, round = 0, hold = 0, held = 0, thin = 0, events = [], cone = null, swings = 0;
+  let air = false, vy = 0, perch = false, loose = 0, deck = null, carry = null, soaked = false, clear = 9, brink = 0, given = 0, dip = 0, sag = 0, rest_ = 0, lost = 0, broom = null, hurry = 0, was = 0, bobbing = 0; const safe = [-14.5, 14.5], rut = [0, 0];      // in the air, and how fast upwards; on something that is no floor, and how long she has to stay that way; on a car; what the car she jumped off still gives her; in the water; room above her; how long she has pushed towards an edge; the broom, once she has found it; the last place under the open sky where she stood
   const chains = [], yard = { no: 0, stage: 3, far: 0, things: [], parts: [], rooms: [null] };      // what can be touched out of doors, as if it were a house without walls
   const say = (what, more) => { events.push({ what, ...more }); };
 
@@ -37,22 +38,29 @@ export function createWalker({ homes, traffic: T, tread, seat, magic = null }) {
   /** The house whose plan a place belongs to, or is next to. */
   const beside = (px, pz) => { let best = null, least = 1e9; for (const h of homes.homes) { if (h.stage !== 3 || !h.ground?.covers(px, pz, 0.34)) continue; const b = h.plan ??= [h.box[0] + 1.3, h.box[2] + 1.3, h.box[3] - 1.3, h.box[5] - 1.3], d = Math.hypot(Math.max(b[0] - px, 0, px - b[2]), Math.max(b[1] - pz, 0, pz - b[3])); if (d < least) { least = d; best = h; } } return best; };
   const floor = (px, pz, py) => { const h = beside(px, pz); return h ? h.ground.at(px, pz, py) : land?.at(px, pz, py) ?? null; };
+  /** The same for somebody who comes from where she is: the leaf of a door is as much in the way as a wall. */
+  const stand = (px, pz, py) => { const g = floor(px, pz, py), l = g && doors.wall(px, pz); if (l && l.d < g.free) { g.free = l.d; g.gx = l.nx; g.gz = l.nz; } return g; };
   /** The closest place to stand around here, for the rare case that she has lost the ground under her feet. */
-  const rescue = (px, pz, py) => { for (let r = 0; r < 2.4; r += 0.08) for (let i = 0, n = Math.max(1, Math.round(r * 40)); i < n; i++) { const a = (i / n) * TAU, qx = px + Math.cos(a) * r, qz = pz + Math.sin(a) * r, g = floor(qx, qz, py); if (g && g.free >= WIDTH) return { x: qx, z: qz, g }; } return null; };
+  const rescue = (px, pz, py, seen = false) => { const from = Math.abs(px - x) + Math.abs(pz - z) < 0.01, open = (qx, qz) => { const d = Math.hypot(qx - px, qz - pz); for (let k = 0.04; k < d; k += 0.04) { const ax = px + ((qx - px) * k) / d, az = pz + ((qz - pz) * k) / d; if (doors.room(ax, az) < 0.03 || !(beside(ax, az)?.ground ?? land)?.space(ax, az, py + 1.3, 0.02, 0.1, 0.02)) return false; } return true; }; for (let r = 0; r < 2.4; r += 0.08) for (let i = 0, n = Math.max(1, Math.round(r * 40)); i < n; i++) { const a = (i / n) * TAU, qx = px + Math.cos(a) * r, qz = pz + Math.sin(a) * r, g = floor(qx, qz, py); if (g && g.free >= WIDTH && !(from && doors.room(qx, qz) < 0) && (!seen || open(qx, qz))) return { x: qx, z: qz, g }; } return null; };
   /** One small step; along the wall if there is one. */
   function pace(dx, dz) {
-    const go = (ax, az) => {
-      let px = x + ax, pz = z + az, g = floor(px, pz, y); if (!g || Math.abs(g.y - y) > 0.42) return false;
-      for (let i = 0; i < 4 && g.free < WIDTH; i++) { const l = Math.hypot(g.gx, g.gz); if (l < 0.12) break; const m = Math.min(0.05, (WIDTH - g.free) / Math.max(l, 0.55)) + 0.0015; px += (g.gx / l) * m; pz += (g.gz / l) * m; const q = floor(px, pz, g.y); if (!q) break; g = q; }
-      if (g.free < WIDTH * 0.72 && g.free <= (here?.free ?? 0) + 1e-4) return false; x = px; z = pz; y = g.y; here = g; return true;
+    const go = (wx, wz) => {
+      let ax = wx, az = wz, g = stand(x + ax, z + az, y); if (!g || Math.abs(g.y - y) > 0.42) return false; const now = stand(x, z, y)?.free ?? 0;
+      /* of a step into a wall only that part is taken away which goes into it, and nothing may come of it that leads back: whoever leans against something stands still */
+      for (let i = 0; i < 5 && g.free < WIDTH; i++) { const l = Math.hypot(g.gx, g.gz); if (l < 0.12) break; const nx = g.gx / l, nz = g.gz / l, m = Math.min(-(ax * nx + az * nz), (WIDTH - g.free) / Math.max(l, 0.55) + 0.0005); if (m < 1e-5) break; const q = stand(x + ax + nx * m, z + az + nz * m, y); if (!q) break; ax += nx * m; az += nz * m; g = q; }
+      if (g.free < WIDTH - 0.004) { const l = Math.hypot(g.gx, g.gz), m = Math.min(0.012, (WIDTH - g.free) * 0.3) / (l || 1), q = l < 0.12 ? null : stand(x + ax + g.gx * m, z + az + g.gz * m, y); if (q && q.free > g.free) { ax += g.gx * m; az += g.gz * m; g = q; } }      /* closer than she should be: off it, softly */
+      if (now < WIDTH + 0.01 && ax * dx + az * dz < 0.2 * (wx * wx + wz * wz)) {      /* between two things that leave her less room than she likes, off the one is on to the other: straight on, then, if it gets wider soon */
+        const l = Math.hypot(wx, wz) || 1; for (let t = 0.05; t < 0.45; t += 0.05) { const q = stand(x + (wx / l) * t, z + (wz / l) * t, y); if (!q || q.free < WIDTH * 0.72 || Math.abs(q.y - y) > 0.3) break; if (q.free > WIDTH + 0.01) { ax = wx; az = wz; g = stand(x + ax, z + az, y) ?? g; break; } }
+      }
+      if (Math.abs(g.y - y) > 0.42 || ax * dx + az * dz <= 1e-9 || (g.free < WIDTH * 0.72 && g.free <= now + 1e-4) || (g.free < WIDTH && doors.room(x + ax, z + az) < Math.min(WIDTH, doors.room(x, z)) - 1e-4)) return false; x += ax; z += az; y = g.y; here = g; return true;
     };
     return go(dx, dz) || (Math.abs(dx) > Math.abs(dz) ? go(dx, 0) || go(0, dz) : go(0, dz) || go(dx, 0));
   }
 
   /** She walks against an edge, a door frame or the corner of a table: the side on which the way goes on within half a step (1 right, −1 left), 0 if it goes on straight ahead or not at all. */
   function aside(ux, uz) {
-    const free = (a, b, w = WIDTH) => { const g = floor(x + ux * a - uz * b, z + uz * a + ux * b, y); return !!g && g.free >= w && Math.abs(g.y - y) < 0.42; }; if (free(0.10, 0) && free(0.22, 0)) return 0;
-    let side = 0, least = 9; for (const s of [1, -1]) for (let d = 0.06; d < Math.min(least, 0.53); d += 0.06) { if (!free(0, s * d, WIDTH * 0.72)) break; if (free(0.14, s * d) && free(0.30, s * d) && free(0.46, s * d)) { least = d; side = s; break; } }
+    const free = (a, b, w = WIDTH, at = stand) => { const g = at(x + ux * a - uz * b, z + uz * a + ux * b, y); return !!g && g.free >= w && Math.abs(g.y - y) < 0.42; }; if (free(0.10, 0) && free(0.22, 0)) return 0;
+    let side = 0, least = 9; for (const s of [1, -1]) for (let d = 0.06; d < Math.min(least, 0.53); d += 0.06) { if (!free(0, s * d, WIDTH * 0.72)) break; if (free(0.14, s * d) && free(0.30, s * d, WIDTH, floor) && free(0.46, s * d, WIDTH, floor)) { least = d; side = s; break; } }      /* (an open leaf farther on is nothing that ends a way: she glides along it) */
     return side;
   }
 
@@ -68,16 +76,16 @@ export function createWalker({ homes, traffic: T, tread, seat, magic = null }) {
 
   /* ---- in the air, and on top of things: there her whole body counts, as tall and as wide as she is at the moment ---- */
   const BENT = 0.92, THIN = [WIDTH, 0.12, 0.08, 0.04], FAN = [0, 0.3, -0.3, 0.62, -0.62, 0.95, -0.95, 1.25, -1.25, 1.45, -1.45]; let girth = WIDTH, duck = 0; const size = () => (state === 'fly' ? HUNG * grow : tall + 0.1 * grow);
-  /** What is under her and above her at a place, if there is room for her: { base, roof, wet }. */
-  const berth = (px, pz, py, lift, h = size(), r = girth) => (beside(px, pz)?.ground ?? land)?.space(px, pz, py, lift, h, r) ?? null;
-  /** The same for where she is. If it is narrow she turns sideways, if it is low she bends, and as soon as she can she steps out of there. */
+  /** What is under her and above her at a place, if there is room for her: { base, roof, wet }. Up on the highest thing below her she still has to fit under the lowest above her. */
+  const berth = (px, pz, py, lift, h = size(), r = girth) => { const q = (beside(px, pz)?.ground ?? land)?.space(px, pz, py, lift, h, r); return q && !(q.base > py && q.roof - q.base < h - 0.01) ? q : null; };
+  /** The same for where she is. If it is narrow she turns sideways, if it is low she bends, and as soon as she can she steps out of there, though never against the way she is going. */
   function fit(lift, wide = THIN, step = 0.012) {
-    const most = wide[0] * grow; for (const h of state === 'fly' ? [HUNG * grow] : [size(), BENT * grow]) for (const part of wide) { const r = part * grow, q = berth(x, z, y, lift, h, r); if (!q) continue; girth = r; lost = 0; if (r < most) for (let i = 0; i < 12; i++) { const c = Math.cos(i * 0.5236), s = Math.sin(i * 0.5236), d = most - r + 0.01; if (!berth(x + c * d, z + s * d, y, lift, h, most)) continue; const e = berth(x + c * step, z + s * step, y, lift, h, r); if (e) { x += c * step; z += s * step; return e; } } return q; }
+    const most = wide[0] * grow; for (const h of state === 'fly' ? [HUNG * grow] : [size(), BENT * grow]) for (const part of wide) { const r = part * grow, q = berth(x, z, y, lift, h, r); if (!q) continue; girth = thin > 0 ? Math.min(r, 0.08 * grow) : r; lost = 0; if (r < most && !(thin > 0)) for (let i = 0; i < 12; i++) { const c = Math.cos(i * 0.5236), s = Math.sin(i * 0.5236), d = most - r + 0.01; if (c * vx + s * vz < -0.02 || !berth(x + c * d, z + s * d, y, lift, h, most) || doors.room(x + c * step, z + s * step) < Math.min(WIDTH * grow, doors.room(x, z)) - 1e-4) continue; const e = berth(x + c * step, z + s * step, y, lift, h, r); if (e) { x += c * step; z += s * step; return e; } } return q; }
     return null;
   }
   /** One small step, along whatever is in the way; what is under her then, or null if there is no way at all. */
   function drift(dx, dz, lift) {
-    for (const a of FAN) { const c = Math.cos(a), s = Math.sin(a), px = x + (dx * c - dz * s) * c, pz = z + (dx * s + dz * c) * c, q = berth(px, pz, y, lift); if (q) { x = px; z = pz; return q; } if (!a && state !== 'fly' && tall > BENT * grow && (dx || dz) && berth(px, pz, y, lift, BENT * grow)) { duck = 0.3; return berth(x, z, y, lift); } } return null;
+    const need = Math.min(WIDTH * grow, doors.room(x, z)) - 1e-4; for (const a of FAN) { const c = Math.cos(a), s = Math.sin(a), px = x + (dx * c - dz * s) * c, pz = z + (dx * s + dz * c) * c, q = berth(px, pz, y, lift); if (q && doors.room(px, pz) < need) continue; if (q) { x = px; z = pz; return q; } if (!a && state !== 'fly' && tall > BENT * grow && (dx || dz) && berth(px, pz, y, lift, BENT * grow)) { duck = 0.3; return berth(x, z, y, lift); } } return null;
   }
   /** The same for somebody who is pushed, wherever she is. */
   const shift = (dx, dz) => (air || perch || state === 'fly' ? !!drift(dx, dz, 0.12) : pace(dx, dz));
@@ -97,15 +105,23 @@ export function createWalker({ homes, traffic: T, tread, seat, magic = null }) {
     if (lost > 0.6) { const r = rescue(x, z, y); pass(0.4); if (r) { x = r.x; z = r.z; y = sway = r.g.y; here = r.g; air = perch = false; if (state === 'fly') state = 'walk'; } else y = sway = y + 2; lost = 0; }
   }
   function airborne(dt) {
-    const cx = vx + (carry?.[0] ?? 0), cz = vz + (carry?.[1] ?? 0), n = Math.max(1, Math.ceil((Math.hypot(cx, cz) * dt) / 0.06)); let q = fit(0.06); if (!q) { free(dt); return; } for (let i = 0; i < n; i++) { q = drift((cx * dt) / n, (cz * dt) / n, low(vy > -3 ? 0.32 : 0.12)); if (!q) { vx *= 0.4; vz *= 0.4; carry = null; break; } if (q.base > y + 0.002) { if (vy <= 0) { arrive(q); return; } y = q.base; } }
+    const cx = vx + (carry?.[0] ?? 0), cz = vz + (carry?.[1] ?? 0), n = Math.max(1, Math.ceil((Math.hypot(cx, cz) * dt) / 0.06)); let q = fit(0.06); if (!q) { free(dt); return; } for (let i = 0; i < n; i++) { doors.give((cx * dt) / n, (cz * dt) / n, dt / n); q = drift((cx * dt) / n, (cz * dt) / n, low(vy > -3 ? 0.32 : 0.12)); if (!q) { vx *= 0.4; vz *= 0.4; carry = null; break; } if (q.base > y + 0.002) { if (vy <= 0) { arrive(q); return; } y = q.base; } }
     q = fit(0.06) ?? fit(low(0.32)); if (!q) return; clear = q.roof - y; vy = Math.max(vy - PULL * dt, -DROP, -Math.sqrt(SOFT * SOFT + 44 * Math.max(0, y - q.base))); let to = y + vy * dt; if (vy > 0 && to + tall + 0.13 * grow > q.roof) { to = Math.max(y, q.roof - tall - 0.13 * grow); vy = 0; }
     if (vy <= 0) { const d = roofed(y, to); if (d && d.top > q.base) { vy = Math.min(vy, -1); arrive({ base: d.top, roof: Infinity, wet: false }, d); return; } if (to <= q.base) { arrive(q); return; } }
     given += to - y; y = to; if (broom && y < -9 && q.base < -99) { mount(); say('catch', { p: [x, y, z] }); } else if (y < SINK) { x = safe[0]; z = safe[1]; y = sway = HIGH; given = 0; carry = null; vx = vz = 0; say('cloud', { p: [x, y, z] }); }
   }
   /** On a table, a wall, a roof: over the edge if she likes. */
   function clamber(dt) {
-    const n = Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / 0.045)); const up = low(0.26), over_ = low(0.3); let q = fit(up); if (!q) { free(dt); return; } y = q.base > y - over_ ? q.base : y; for (let i = 0; i < n; i++) { q = drift((vx * dt) / n, (vz * dt) / n, up); if (!q) break; if (q.base < y - over_) { air = true; perch = false; vy = 0; return; } y = q.base; }
+    const n = Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / 0.045)); const up = low(0.26), over_ = low(0.3); let q = fit(up); if (!q) { free(dt); return; } y = q.base > y - over_ ? q.base : y; for (let i = 0; i < n; i++) { doors.give((vx * dt) / n, (vz * dt) / n, dt / n); q = drift((vx * dt) / n, (vz * dt) / n, up); if (!q) break; if (q.base < y - over_) { air = true; perch = false; vy = 0; return; } y = q.base; }
     if (!q && !(q = fit(up))) return; clear = q.roof - y; if (q.wet && !soaked) say('splash', { p: [x, y, z], hard: 2 }); soaked = q.wet; loose -= dt; if (loose > 0 || soaked || grow < 0.98) return; const g = floor(x, z, y); if (g && Math.abs(g.y - y) < 0.06 && g.free >= WIDTH) { here = g; y = g.y; perch = false; }
+  }
+  /** She wants to go, and for a while that has led nowhere. If there is no way at all, whichever way she turns, she makes herself thin; and if that is no help either she is lifted out of there. */
+  function unstick(dt, wants) {
+    thin = Math.max(0, thin - dt); if (deck || air || Math.hypot(x - rut[0], z - rut[1]) > 0.12 * grow) { rut[0] = x; rut[1] = z; held = 0; return; } if (!wants) return; const n = Math.floor(held / 0.4); held += dt; if (Math.floor(held / 0.4) === n) return;
+    const none = ok => { for (let i = 0; i < 16; i++) if (ok(Math.cos((i * TAU) / 16), Math.sin((i * TAU) / 16))) return false; return true; }, way_ = (far, r) => (c, s) => { for (let k = 0.04; k <= far; k += 0.04) if (doors.room(x + c * k, z + s * k) < 0.02 || !berth(x + c * k, z + s * k, y, low(0.26), (state === 'fly' ? HUNG : BENT) * grow, r)) return false; return true; };
+    if (state === 'fly') { if (none(way_(0.12, girth))) thin = 1.2; return; }
+    if (!perch) { if (none((c, s) => { for (let k = 0.06; k <= 0.3; k += 0.06) { const g = stand(x + c * k, z + s * k, y); if (!g || g.free < WIDTH * 0.72 || Math.abs(g.y - y) > 0.42) return false; } return true; })) { perch = true; here = null; loose = 0.8; thin = 1.2; } return; }
+    if (none(way_(0.12, girth))) thin = 1.2; if (held < 2.4 || !none(way_(0.34, 0.06 * grow))) return; const r = rescue(x, z, y, true) ?? rescue(x, z, y); if (r) { pass(0.4); x = r.x; z = r.z; y = r.g.y; here = r.g; perch = soaked = false; vx = vz = held = 0; }
   }
   /** On a car: it takes her along, and turns her round with it. */
   function aboard(dt) {
@@ -122,40 +138,21 @@ export function createWalker({ homes, traffic: T, tread, seat, magic = null }) {
   function dismount() { state = 'walk'; air = true; here = null; perch = false; const k = Math.min(1, 4.5 / (Math.hypot(vx, vz) || 1)); vx *= k; vz *= k; vy = Math.min(vy, 0) * 0.5; pass(0.35); say('hop', { p: [x, y, z] }); }
   function soar(dt, wish) {
     const c = Math.cos(foot.yaw), s = Math.sin(foot.yaw), C = Math.cos(foot.pitch), S = Math.sin(foot.pitch), top = (wish.fast ? RUSH : GLIDE) * (house ? 0.34 : 1) * (grow > 0.98 ? 1 : 0.55), side = wish.x * 0.75, w = [c * C * wish.z + s * side, S * wish.z + (wish.y ?? 0) * 0.72, -s * C * wish.z + c * side], l = Math.hypot(...w), k = top / Math.max(1, l), far = Math.hypot(x, z) || 1, out = Math.max(0, far - AWAY) / 12, up = Math.max(0, y - 64) / 10, down = Math.max(0, -44 - y) / 10;
-    const to = [w[0] * k - (x / far) * out * RUSH, w[1] * k + (down - up) * RUSH * 0.6, w[2] * k - (z / far) * out * RUSH], q = 1 - Math.exp(-dt * (l > 0.1 ? 2.4 : 1.6)); vx += (to[0] - vx) * q; vy += (to[1] - vy) * q; vz += (to[2] - vz) * q;
+    const to = [w[0] * k - (x / far) * out * RUSH, w[1] * k + (down - up) * RUSH * 0.6, w[2] * k - (z / far) * out * RUSH], q = 1 - Math.exp(-dt * (l > 0.1 ? 2.4 : 1.6)); vx += (to[0] - vx) * q; vy += (to[1] - vy) * q; vz += (to[2] - vz) * q; meet([to[0], to[2]], dt);
     if (!fit(0.2, SLIM, 0.02)) { free(dt); others(); return; }
     const pace_ = Math.hypot(vx, vz); if (pace_ > 0.3) { const px = x + (vx / pace_) * 0.26 * grow, pz = z + (vz / pace_) * 0.26 * grow; if (!berth(px, pz, y, low(0.25))) for (const d of [-0.2, 0.45, -0.4, 0.7, -0.6, 0.95, -0.8, -1]) if (berth(px, pz, y + d, 0.06) && berth(x, z, y + d, 0.06)) { vy += (Math.sign(d) * 2.2 - vy) * (1 - Math.exp(-dt * 12)); break; } }      /* the broom finds the opening by itself: under the lintel, over the sill */
-    const n = Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / (grow > 0.98 ? 0.09 : 0.05))), ox = x, oz = z; for (let i = 0; i < n; i++) { const b = drift((vx * dt) / n, (vz * dt) / n, low(0.25)); if (!b) { vx *= 0.3; vz *= 0.3; break; } if (b.base > y) y = b.base; } const v = Math.hypot(vx, vz) * dt; if (v > 1e-4) { const real = Math.min(1, Math.hypot(x - ox, z - oz) / v + 0.1), e = unit(dt * 10); vx *= mix(1, real, e); vz *= mix(1, real, e); }
+    const n = Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / (grow > 0.98 ? 0.09 : 0.05))), ox = x, oz = z; for (let i = 0; i < n; i++) { doors.give((vx * dt) / n, (vz * dt) / n, dt / n); const b = drift((vx * dt) / n, (vz * dt) / n, low(0.25)); if (!b) { vx *= 0.3; vz *= 0.3; break; } if (b.base > y) y = b.base; } const v = Math.hypot(vx, vz) * dt; if (v > 1e-4) { const real = Math.min(1, Math.hypot(x - ox, z - oz) / v + 0.1), e = unit(dt * 10); vx *= mix(1, real, e); vz *= mix(1, real, e); }
     const b = fit(0.12, SLIM, 0.02) ?? fit(0.25, SLIM, 0.02); if (b) {
       clear = b.roof - y; let ny = y + vy * dt, least = b.base + 0.04; if (ny + HUNG * grow > b.roof) { ny = Math.max(Math.min(y, b.roof - HUNG * grow), least); vy = Math.min(vy, 0); } const d = roofed(y + 0.3, Math.min(ny, y)), low = d && d.top > least; if (low) least = d.top; if (ny < least) { ny = least; if ((wish.y ?? 0) < -0.3) { state = 'walk'; vy = -2.4; pass(0.3); y = least; arrive(low ? { base: d.top, roof: Infinity, wet: false } : b, low ? d : null); return; } vy = Math.max(vy, 0); } given += ny - y; y = ny;
     }
-    others(); doors(dt); hurry += (Math.min(1, Math.hypot(vx, vy, vz) / RUSH) - hurry) * (1 - Math.exp(-dt * 3));
+    others(); unstick(dt, Math.hypot(wish.x, wish.z) > 0.12); hurry += (Math.min(1, Math.hypot(vx, vy, vz) / RUSH) - hurry) * (1 - Math.exp(-dt * 3));
   }
 
   /* ---- doors ---- */
-  /** A leaf as a line on the floor: from its hinge to its other edge. */
-  const leaf = (h, g) => { const p = h.parts[g.moves[0]], u = g.lie ??= (() => { const [ax, , az] = [g.a[0] + g.b[0], 0, g.a[2] + g.b[2]], dx = ax / 2 - p.at[0], dz = az / 2 - p.at[2], e = [g.way[2], -g.way[0]], s = dx * e[0] + dz * e[1] < 0 ? -1 : 1, l = Math.hypot(...e) || 1; return [(e[0] / l) * s, (e[1] / l) * s]; })(), c = Math.cos(p.now), s = Math.sin(p.now) * p.axis[1]; return { p, ax: p.at[0], az: p.at[2], ux: u[0] * c + u[1] * s, uz: u[1] * c - u[0] * s, w: p.w }; };
-  const middle = g => g.a.map((v, i) => (v + g.b[i]) / 2);
-  /** Both leaves of a door with two of them. */
-  const leaves = (h, g) => (g.both ??= h.things.filter(q => { if (q === g) return true; if (q.kind !== 'door' || !q.pair || !g.pair || q.room !== g.room || q.way[0] * g.way[0] + q.way[2] * g.way[2] < 0.99) return false; const m = middle(q), n = middle(g); return Math.abs(m[1] - n[1]) < 0.1 && Math.hypot(m[0] - n[0], m[2] - n[2]) < h.parts[g.moves[0]].w * 1.4; }));
-  /** Open or shut; it opens away from whoever stands before it. */
-  function swing(h, g, open) {
-    const all = leaves(h, g); open ??= !all.some(q => Math.abs(h.parts[q.moves[0]].aim) > 0.3);
-    for (const q of all) { const p = h.parts[q.moves[0]], { ux, uz, ax, az } = leaf(h, q), side = Math.sign((x - ax) * uz - (z - az) * ux) || 1; if (open) { const away = -side * p.axis[1]; p.aim = Math.abs(p.now) > 0.05 ? Math.sign(p.now) * Math.abs(p.to) : away === Math.sign(p.to) ? p.to : away * 1.5; } else p.aim = 0; p.ghost = 0.9; }
-    if (open && g.bell) say('chime', { p: g.b }); say(open ? 'open' : 'shut', { p: g.b }); return open;
-  }
-  /** Leaves in the way give way, as far as they can; a shut one opens for somebody who walks against it. */
-  function doors(dt) {
-    let press = null; for (const h of homes.homes) {
-      if (h.stage !== 3 || h.far > 3) continue; for (const g of h.things) {
-        if (g.kind !== 'door' || !g.moves || g.a[1] > y + 1.2 || g.b[1] < y + 0.3) continue; const { p, ax, az, ux, uz, w } = leaf(h, g); if (p.ghost > 0) { p.ghost -= dt; continue; }
-        const dx = x - ax, dz = z - az, s = clamp(dx * ux + dz * uz, 0, w), ox = dx - ux * s, oz = dz - uz * s, d = Math.hypot(ox, oz), need = WIDTH + LEAF - d; if (need <= 0) { if (Math.abs(p.now) < 0.02 && d < WIDTH + LEAF + 0.1 && s > 0.08 && s < w - 0.02 && (vx * ox + vz * oz) / (d || 1) < -0.5) press = [h, g]; continue; }
-        const side = Math.sign(dx * uz - dz * ux) || 1, shut = Math.abs(p.now) < 0.02; if (!shut && s > 0.15) { const was = p.now, to = clamp(p.now - side * p.axis[1] * (need / s) * 1.05, Math.min(0, p.to, -1.5), Math.max(0, p.to, 1.5)); p.now = p.aim = Math.abs(to) < 0.03 ? 0 : to; p.v = 0; if (Math.abs(p.now - was) > 1e-5) continue; }
-        if (shut && s > 0.08 && s < w - 0.02 && Math.hypot(vx, vz) > 0.4) press = [h, g]; const l = d || 1, nx = d ? ox / l : -uz * side, nz = d ? oz / l : ux * side; shift(nx * need, nz * need);
-      }
-    }
-    pushed = press ? pushed + dt : 0; if (press && pushed > 0.08) { swing(...press, true); pushed = 0; }
-  }
+  /** What doors.js knows of her: where she is, the room she needs, and how to move her. */
+  const doors = createDoors({ homes, say, her: { get x() { return x; }, get z() { return z; }, get need() { return WIDTH * grow; }, shove: (dx, dz) => shift(dx, dz) } }), middle = g => g.a.map((v, i) => (v + g.b[i]) / 2);
+  /** Which leaves are close, and those open that she comes towards; `to`: how she would like to move. */
+  function meet(to, dt) { const v = [vx + (carry?.[0] ?? 0), vz + (carry?.[1] ?? 0)]; if (!doors.gather(y, size(), 0.6 + 0.42 * Math.hypot(...v))) return; doors.greet(y, v, to); let l = doors.wall(x, z), lack = l ? WIDTH * grow - l.d : 0; if (lack < 0.01) return; doors.give(0, 0, dt); l = doors.wall(x, z); lack = Math.min(WIDTH * grow - l.d, 1.2 * dt); if (lack > 0.01) shift(l.nx * lack, l.nz * lack); }
 
   /* ---- others on the road ---- */
   function others() {
@@ -216,7 +213,7 @@ export function createWalker({ homes, traffic: T, tread, seat, magic = null }) {
     if (state === 'scope') { unscope(); return true; } seek(); if (state !== 'walk' && state !== 'rest' && state !== 'fly') return false; if (!target) { if (cone && cone.up > 0.9) { lick(); return true; } if (state === 'rest') { rise(); return true; } return false; }
     const { h, g } = target, part = g.moves && h.parts[g.moves[0]], r = h.rooms[g.room], p = middle(g); g.n = (g.n ?? 0) + 1;
     switch (g.kind) {
-      case 'door': swing(h, g); break;
+      case 'door': doors.swing(h, g); break;
       case 'seat': case 'bed': rest(g, h); break;
       case 'switch': r.mine = !r.on; r.slow = false; say('click', { p }); break;
       case 'fire': r.fire = !r.fire; say(r.fire ? 'blaze' : 'hiss', { p }); break;
@@ -283,12 +280,13 @@ export function createWalker({ homes, traffic: T, tread, seat, magic = null }) {
       if (state === 'rest' && at.swing && up) leap(); else if (state === 'rest' && (up || wants && !(at.swing && Math.abs(wish.x) < 0.5))) rise(); if (state === 'scope' && (wants || up)) unscope(); if (state === 'fly') soar(dt, wish); if (cone) cone.up = Math.min(1, cone.up + dt * 2.2); for (const n of T.yard?.news ?? []) if (way > 0.5) say(n.what, n); for (const n of magic?.news ?? []) say(n.what, n); foot.v = state === 'fly' ? [vx, vy, vz] : null;
       if (state === 'walk') {
         rest_ += dt; if (up && !air && !glide && rest_ > 0.05) hop(); if (!air && !perch && !deck) { here ??= floor(x, z, y); if (!here) { const r = rescue(x, z, y); if (r) { x = r.x; z = r.z; y = r.g.y; here = r.g; } } }
-        const c = Math.cos(foot.yaw), s = Math.sin(foot.yaw), l = Math.max(1, Math.hypot(wish.x, wish.z)), v = wants ? SPEED * (wish.fast ? HASTE : 1) * (tall < 1.25 * grow || soaked ? 0.6 : 1) * (grow > 0.98 ? 1 : 0.35 + 0.65 * grow) : 0, to = [(c * wish.z + s * wish.x) / l * v, (-s * wish.z + c * wish.x) / l * v], q = 1 - Math.exp(-dt * (air ? 3.4 : wants ? 9 : 13)); vx += (to[0] - vx) * q; vz += (to[1] - vz) * q;
-        const ox = x, oz = z, fast = Math.hypot(vx, vz), n = Math.max(1, Math.ceil((fast * dt) / 0.045)), walks = !air && !perch && !deck; if (air) airborne(dt); else if (deck) aboard(dt); else if (perch) clamber(dt); else if (fast > 0.01) for (let i = 0; i < n; i++) if (!pace((vx * dt) / n, (vz * dt) / n)) break; if (state === 'walk') { doors(dt); others(); }
-        const stuck = walks && wants && !glide && Math.hypot(x - ox, z - oz) < v * dt * 0.42; if (stuck) { const q = berth(x + (to[0] / v) * 0.36, z + (to[1] / v) * 0.36, y, 0.06), deep = q ? y - q.base : 0; brink = q && (deep > 0.28 || q.wet) ? brink + dt : 0; if (brink > (deep < 1.4 ? 0.1 : 0.5)) { perch = true; loose = 0.8; here = null; brink = 0; } } else brink = 0;      /* at an edge: down a low one at once, over a high one if she insists */
-        const hung = stuck && !(house === null && over(to[0] / v, to[1] / v)) ? aside(to[0] / v, to[1] / v) : 0; slip += (hung * 1.3 - slip) * (1 - Math.exp(-dt * (hung ? 10 : 22))); if (Math.abs(slip) > 0.05) pace((-to[1] / (v || 1)) * slip * dt, (to[0] / (v || 1)) * slip * dt);
+        const c = Math.cos(foot.yaw), s = Math.sin(foot.yaw), l = Math.max(1, Math.hypot(wish.x, wish.z)), v = wants ? SPEED * (wish.fast ? HASTE : 1) * (tall < 1.25 * grow || soaked ? 0.6 : 1) * (grow > 0.98 ? 1 : 0.35 + 0.65 * grow) : 0, to = [(c * wish.z + s * wish.x) / l * v, (-s * wish.z + c * wish.x) / l * v], q = 1 - Math.exp(-dt * (air ? 3.4 : wants ? 9 : 13)); vx += (to[0] - vx) * q; vz += (to[1] - vz) * q; meet(to, dt);
+        const ox = x, oz = z, fast = Math.hypot(vx, vz), n = Math.max(1, Math.ceil((fast * dt) / 0.045)), walks = !air && !perch && !deck; if (air) airborne(dt); else if (deck) aboard(dt); else if (perch) clamber(dt); else if (fast > 0.01) for (let i = 0; i < n; i++) { doors.give((vx * dt) / n, (vz * dt) / n, dt / n); if (!pace((vx * dt) / n, (vz * dt) / n)) break; } if (state === 'walk') others(); unstick(dt, wants);
+        const stuck = walks && wants && !glide && Math.hypot(x - ox, z - oz) < v * dt * 0.42; if (stuck) { const px = x + (to[0] / v) * 0.36, pz = z + (to[1] / v) * 0.36, q = doors.room(px, pz) > 0 ? berth(px, pz, y, 0.06) : null, deep = q ? y - q.base : 0; brink = q && (deep > 0.28 || q.wet) ? brink + dt : 0; if (brink > (deep < 1.4 ? 0.1 : 0.5)) { perch = true; loose = 0.8; here = null; brink = 0; } } else brink = 0;      /* at an edge: down a low one at once, over a high one if she insists */
+        const edge = stuck && !(house === null && over(to[0] / v, to[1] / v)) ? aside(to[0] / v, to[1] / v) : 0; hold = edge ? 0.15 : stuck ? hold - dt : 0; if (edge || hold <= 0) round = edge; const hung = round; slip += (hung * 1.3 - slip) * (1 - Math.exp(-dt * (hung ? 10 : 22))); if (Math.abs(slip) > 0.05) pace((-to[1] / (v || 1)) * slip * dt, (to[0] / (v || 1)) * slip * dt);
         const gone = deck ? fast * dt : Math.hypot(x - ox, z - oz); if (!air && !deck && dt > 0 && fast > 0.01) { const real = Math.min(1, gone / dt / fast + 0.15); vx *= mix(1, real, unit(dt * 8)); vz *= mix(1, real, unit(dt * 8)); } const was = Math.floor(stride / Math.PI); if (!air) stride += gone * 4.1 / Math.sqrt(grow); if (Math.floor(stride / Math.PI) !== was) say(soaked ? 'wade' : 'step', { p: [x, y, z], fast: fast > 3.4, inside: !!house, small: grow < 0.6 }); if (here && here.up > 60 && Math.max(Math.abs(x), Math.abs(z)) < 37) { safe[0] = x; safe[1] = z; }
       }
+      doors.run(dt, (state === 'walk' || state === 'fly') && !deck); homes.paced = true;
       T.walker = state === 'ride' || state === 'up' || deck || y > 0.6 || y < -0.6 ? null : { x, z, fast: Math.hypot(vx, vz) > 3.4 };
       const roof = here ? here.up : air || perch || deck ? clear : 9; duck = Math.max(0, duck - dt); if (state !== 'fly') tall += (Math.min(duck > 0 ? (BENT - 0.1) * grow : (EYE - (soaked ? 0.34 : 0)) * grow, Math.max((BENT - 0.1) * grow, roof - 0.13 * grow)) - tall) * (1 - Math.exp(-dt * (tall > roof - 0.07 ? 28 : 11))); for (let i = 0, n = Math.max(1, Math.ceil(dt / 0.02)); i < n; i++) { const d = dt / n; sag += (-190 * dip - 24 * sag) * d; dip += sag * d; } sway += given; given = 0; sway += (y - sway) * (1 - Math.exp(-dt * (Math.abs(y - sway) > 0.6 ? 30 : 13)));
       if (state === 'scope') foot.eye = lens(); else if (state === 'walk') { const bob = Math.min(1, Math.hypot(vx, vz) / SPEED) * 0.011; foot.eye = [x, sway + tall + (dip + (air ? 0 : Math.sin(stride * 2) * bob)) * grow, z]; } else if (state === 'fly') { bobbing += dt; foot.eye = [x, sway + (1.14 + Math.sin(bobbing * 1.7) * 0.03 * (1 - hurry)) * grow, z]; } else if (at?.swing) ride(wish); else if (state === 'rest') foot.eye = at.eye.slice();

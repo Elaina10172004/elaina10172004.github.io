@@ -2,6 +2,7 @@
 // A room is [kind, x0, z0, x1, z1, more] (`more.p`: its corners, when it is no rectangle); lines between two rooms are the middle of the wall that
 // stands there. A door is [x, z, more], on such a line. Stairs: a spiral around (x, z), or two flights side by side.
 
+/* `both`: with two narrow leaves, where there is no room for a wide one */
 const door = (x, z, o = {}) => ({ x, z, ...o }), way = (x, z, w, o = {}) => ({ x, z, w, bare: true, h: 2.45, ...o });
 
 const flat = (y, next, rooms, doors, o = {}) => ({ y, top: next, rooms, doors, ...o });
@@ -38,7 +39,7 @@ const rose = (() => {
 const steps = (() => {
   const upper = (y, top, [south, sw, east, nw, ne]) => flat(y, top, [
     ['landing', -3.5, -2.6, 0.2, 0.6], [south, -1.26, 0.6, 3.5, 5.9], [sw, -3.5, 0.6, -1.26, 5.9], [east, 0.2, -2.6, 3.5, 0.6], [nw, -3.5, -5.9, 1.26, -2.6], [ne, 1.26, -5.9, 3.5, -2.6]],
-  [door(-0.53, 0.6), door(-1.95, 0.6), door(0.2, -1.0), door(-0.5, -2.6), door(2.0, -2.6), way(1.4, 0.6, 1.3)]);
+  [door(-0.53, 0.6), door(-1.95, 0.6, { both: true }), door(0.2, -1.0), door(-0.5, -2.6), door(2.0, -2.6), way(1.4, 0.6, 1.3)]);
   return { w: 7.6, d: 12.4, floors: [
     flat(0.12, 3.7, [
       ['shop', -3.5, 2.4, 0.5, 5.9, { goods: ['post'], name: 'post' }], ['passage', 0.5, 2.4, 3.5, 5.9], ['hall', -3.5, -2.35, 3.5, 2.4], ['passage', -1.2, -5.9, 1.2, -2.35], ['workshop', -3.5, -5.9, -1.2, -2.35], ['laundry', 1.2, -5.9, 3.5, -2.35]],

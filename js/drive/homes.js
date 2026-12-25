@@ -3,6 +3,7 @@
 import { PLACES } from './houses.js';
 import { Ground } from './tread.js';
 import { LASTING } from './plan.js';
+import { turn, ajar } from './doors.js';
 
 const TAU = Math.PI * 2, unit = t => Math.min(1, Math.max(0, t)), smooth = t => { t = unit(t); return t * t * (3 - 2 * t); }, ramp = (a, b, t) => smooth((t - a) / (b - a)), own = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
 const SIZE = [[12.4, 13.2, 15.4], [12.4, 8.2, 12.6], [15.2, 13.6, 19.4], [7.6, 12.4, 15.7], [15.8, 13.8, 15.9], [18.6, 8.2, 16.0]];
@@ -14,7 +15,7 @@ const AJAR = (h, i) => (own(h * 13 + 5, i) < 0.62 ? 0.62 + 0.36 * own(h, i * 3 +
 /** `ask(no)`: a promise of the rooms of a house, `hands`: how many of them can be asked for at a time; `live(no, lives)`: somebody lives there from now on, or, with null, no longer. */
 export function createHomes({ R, ask, hands = 1, live = () => {} }) {
   const { gl, painter } = R, shells = [], homes = PLACES.map((p, i) => { const [w, d, top] = SIZE[i]; return { no: i + 1, name: p.name, box: [p.x - w / 2, 0, p.z - d / 2, p.x + w / 2, top, p.z + d / 2], stage: 0, clear: 0, age: 0, far: 1e9, want: 0, idle: 0 }; });
-  let job = null, asking = 0, casts = null, clock = 0, shown = '', watched = 0, afoot = false;
+  let job = null, asking = 0, casts = null, clock = 0, shown = '', watched = 0, afoot = false, paced = false;
 
   /** What stands around: a mesh, how much of it is drawn when all is closed, and where in it the parts lie that close the houses. */
   const shell = (m, count, shuts) => { shells.push({ m, count, shuts }); };
@@ -35,8 +36,8 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
     const leaves = painter.greens({ ...r.greens, inside: true }), S = new Float32Array(256 * 3 * 4); yield; const state = book();
     r.moves.forEach((v, i) => { if (!v) return; S.set([...v.at, 0], i * 4); S.set([...v.axis, 0], 1024 + i * 4); }); leaves.state = state;
     Object.assign(h, { m, leaves, state, S, box: r.box, glass: [[t + b, p], [q[2], q[3]]], moving: [q[0], q[1]], parts: r.moves.map((v, i) => v && { ...v, now: 0, aim: 0, v: 0 }), rooms: r.rooms.map(v => v && { ...v, box: [v.box[0], v.y - 0.3, v.box[1], v.box[2], v.top + (v.kind === 'attic' || v.kind === 'loft' || v.kind === 'longroom' || v.kind === 'studio' ? 3 : 0.3), v.box[3]], lamp: 0, mine: null, sun: v.sun, fire: true }), things: r.things, lamps: r.lamps, loose: r.loose, ground: r.ground ? new Ground(r.ground) : null });
-    for (const g of r.things) if (g.kind === 'door' && g.moves && !g.out) { const a = AJAR(h.no, g.moves[0]); for (let i = g.moves[0]; i < g.moves[1]; i++) h.parts[i].aim = h.parts[i].now = h.parts[i].to * a; }
-    r.mesh = r.greens = null; lamps(h, 1e9); send(h);
+    for (const g of r.things) if (g.kind === 'door' && g.moves && !g.out) { const a = AJAR(h.no, (g.pair ? r.things.find(q => q.pair === g.pair) : g).moves[0]); for (let i = g.moves[0]; i < g.moves[1]; i++) { const p = h.parts[i]; p.aim = p.now = ajar(p, Math.sign(p.to)) * a; } }
+    r.mesh = r.greens = null; lamps(h, 1e9); note(h); send(h);
     if (casts) { for (let go = 0; go < 40; go++) { const { list, greens, base } = casts(), others = homes.filter(o => o.stage === 3), all = [...list, ...others.map(o => o.m), m], was = shown, open = [...others.map(o => o.no), h.no].sort(); let ok = false; const it = R.opening(all, [...greens, ...others.map(o => o.leaves), leaves], { base, open: open.join(''), fresh: [leaves] }); while (true) { lids(open); const q = it.next(); lids(was ? was.split(',').map(Number) : []); if (q.done) { ok = q.value; break; } yield; } if (ok) break; yield; } }
     h.stage = 3; h.age = 0; h.clear = 0; live(h.no, r.lives);
   }
@@ -50,16 +51,18 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
     const k = 1 - Math.exp(-dt * 9); h.rooms.forEach((r, i) => { if (!r) return; const always = r.kind === 'shop' || !r.sun.length || LASTING.test(r.kind), on = r.mine ?? (always || own(h.no, i + 3) < light.dusk); r.lamp += ((on ? 1 : 0) - r.lamp) * (r.slow ? 1 - Math.exp(-dt * 2.8) : k); if (Math.abs((on ? 1 : 0) - r.lamp) < 0.004) r.lamp = on ? 1 : 0; r.on = on;
       const flick = r.fire ? 0.86 + 0.14 * Math.sin(clock * 11.3 + i * 2.1) * Math.sin(clock * 7.1 + i) + 0.07 * Math.sin(clock * 23.7 + i * 5) : 0; let s = 0; for (const [x, z, a] of r.sun) s += a * Math.max(0, x * light.dir[0] + z * light.dir[2]); const [x0, y0, z0, x1, y1, z1] = r.box, w = x1 - x0, d = z1 - z0; h.S.set([r.lamp, flick, 4 * light.up * s / (2 * w * d + 2 * (w + d) * (y1 - y0)), 1], 2048 + i * 4); });
   }
-  /** Pendulums swing, fish swim round; `run`: how fast something keeps turning, `swing`: how far something still rocks; whatever has an `aim` goes there. */
+  /** The picture is told how every part stands, whether it moves or not: what is drawn has to be where one runs into it. */
+  const note = h => h.parts.forEach((p, i) => { if (p) h.S[(p.kind === 'slide' ? 1024 : 0) + i * 4 + 3] = p.now; });
+  /** Pendulums swing, fish swim round; `run`: how fast something keeps turning, `swing`: how far something still rocks; whatever has an `aim` goes there. Doors are moved by whoever walks about, see doors.js, and here only while nobody does. */
   function motion(h, dt) {
     h.parts.forEach((p, i) => {
       if (!p) return;
-      if (p.kind === 'pendulum') p.now = p.to * Math.sin(clock * 3.1 + i);
+      if (p.kind === 'door') { if (!paced) turn(p, dt); }
+      else if (p.kind === 'pendulum') p.now = p.to * Math.sin(clock * 3.1 + i);
       else if (p.kind === 'drift' || p.run !== undefined) { p.v += ((p.run || (p.kind === 'drift' ? 0.3 : 0)) - p.v) * (1 - Math.exp(-dt * 1.6)); if (Math.abs(p.v) < 1e-3) { p.v = 0; return; } p.now = (p.now + p.v * dt) % TAU; }
       else if (p.swing > 0) { p.swing = p.swing > 0.01 ? p.swing * Math.exp(-dt * 0.32) : 0; p.beat = (p.beat ?? 0) + dt * 3.3; p.now = p.to * p.swing * Math.sin(p.beat); }
       else { if (Math.abs(p.aim - p.now) < 1e-4 && Math.abs(p.v) < 1e-4) return; const n = Math.ceil(dt / 0.017); for (let q = 0; q < n; q++) { p.v += ((p.aim - p.now) * (p.easy ? 1.6 : 22) - p.v * (p.easy ? 1.9 : 8.4)) * dt / n; p.now += p.v * dt / n; } if (Math.abs(p.aim - p.now) < 1e-4 && Math.abs(p.v) < 1e-3) { p.now = p.aim; p.v = 0; } }
-      h.S[(p.kind === 'slide' ? 1024 : 0) + i * 4 + 3] = p.now;
-    });
+    }); note(h);
   }
   function send(h) { gl.activeTexture(gl.TEXTURE0 + painter.UNIT.state); gl.bindTexture(gl.TEXTURE_2D, h.state); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 3, gl.RGBA, gl.FLOAT, h.S); }
 
@@ -83,9 +86,9 @@ export function createHomes({ R, ask, hands = 1, live = () => {} }) {
       lamps(h, dt); motion(h, dt); send(h); const runs = [[h.moving[0], h.moving[1]]]; if (h.loose?.[1]) runs.push(h.loose); h.rooms.forEach(r => { if (r && seen(view, r.box)) runs.push(r.run); });
       list.push({ no: h.no, m: h.m, runs, state: h.state, leaves: h.leaves, glass: h.glass, clear: h.clear, within: inside, panes: shells.filter(s => s.panes !== false).map(s => { const q = s.shuts[h.no]; return q ? [s.m.vao, q[2], q[3], s.m.light] : null; }).filter(Boolean) });
     }
-    if (within) list.sort((a, b) => (b.within ? 1 : 0) - (a.within ? 1 : 0)); lids(list.length ? homes.filter(h => h.stage === 3 && list.some(l => l.no === h.no)).map(h => h.no) : []); return { list, within };
+    if (within) list.sort((a, b) => (b.within ? 1 : 0) - (a.within ? 1 : 0)); lids(list.length ? homes.filter(h => h.stage === 3 && list.some(l => l.no === h.no)).map(h => h.no) : []); paced = false; return { list, within };
   }
   /* the reader has gone on to other pages: what nobody has looked at for a while gives its room back, unless she stands in it */
   setInterval(() => { if (!afoot && !job && performance.now() - watched > 45e3) for (const h of homes) if (h.stage > 1) drop(h); }, 15e3);
-  return { homes, shell, look, model, set around(f) { casts = f; }, get busy() { return !!(asking || job || homes.some(h => h.stage === 2)); } };
+  return { homes, shell, look, model, set around(f) { casts = f; }, /** The doors have had their turn already, for this picture. */ set paced(v) { paced = v; }, get busy() { return !!(asking || job || homes.some(h => h.stage === 2)); } };
 }

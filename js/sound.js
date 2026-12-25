@@ -36,8 +36,9 @@ export function createSounds() {
 
   const NOTES = {
     chime: (o, t) => { bell(o, 2093, t + 0.05, 0.07, 0.9); bell(o, 2637, t + 0.17, 0.05, 0.9); bell(o, 2093, t + 0.33, 0.035, 0.9); },
-    open: (o, t) => { hiss(o, t, { f: 1700, q: 6, long: 0.05, much: 0.10 }); tone(o, 210, t + 0.05, { type: 'sawtooth', much: 0.012, long: 0.42, bend: 1.5, rise: 0.09 }); hiss(o, t + 0.05, { f: 330, q: 7, long: 0.4, much: 0.05, bend: 1.4, rise: 0.12 }); },
-    shut: (o, t) => { hiss(o, t + 0.26, { f: 170, q: 1.2, long: 0.16, much: 0.5, type: 'lowpass' }); tone(o, 92, t + 0.26, { long: 0.14, much: 0.22, bend: 0.7 }); hiss(o, t + 0.31, { f: 2100, q: 5, long: 0.03, much: 0.08 }); },
+    open: (o, t) => { hiss(o, t, { f: 1700, q: 5, long: 0.05, much: 0.26 }); tone(o, 150, t, { much: 0.03, long: 0.06, bend: 0.8 }); tone(o, 210, t + 0.04, { type: 'sawtooth', much: 0.024, long: 0.34, bend: 1.5, rise: 0.07 }); hiss(o, t + 0.04, { f: 330, q: 7, long: 0.34, much: 0.16, bend: 1.4, rise: 0.09 }); },
+    hinge: (o, t) => { tone(o, 300, t, { type: 'sawtooth', much: 0.020, long: 0.36, bend: 0.68, rise: 0.08 }); hiss(o, t, { f: 420, q: 7, long: 0.34, much: 0.15, bend: 0.72, rise: 0.10 }); },
+    shut: (o, t) => { hiss(o, t, { f: 170, q: 1.2, long: 0.16, much: 0.5, type: 'lowpass' }); tone(o, 92, t, { long: 0.14, much: 0.22, bend: 0.7 }); hiss(o, t + 0.045, { f: 2100, q: 5, long: 0.03, much: 0.08 }); },
     click: (o, t) => { hiss(o, t, { f: 2600, q: 3, long: 0.022, much: 0.22 }); hiss(o, t + 0.03, { f: 1500, q: 4, long: 0.03, much: 0.12 }); },
     blaze: (o, t) => { hiss(o, t, { f: 260, q: 0.8, long: 0.9, much: 0.26, rise: 0.16, bend: 2.1 }); for (let i = 0; i < 7; i++) hiss(o, t + 0.3 + Math.random() * 1.3, { f: 1500 + Math.random() * 1600, q: 5, long: 0.02, much: 0.13 }); },
     hiss: (o, t) => hiss(o, t, { f: 4200, q: 0.7, long: 0.9, much: 0.10, bend: 0.35 }),
