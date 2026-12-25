@@ -118,7 +118,7 @@ export function createShow(blaze, say) {
 
   /* ---- circles ---- */
   /** `x` and `y`: its two directions; `draw`: seconds until it is drawn; `long`: until it goes out. */
-  function circle({ at, x = [1, 0, 0], y = [0, 0, -1], r, draw = 1.2, long = 9, spin = 0.35, star = 8, big = false, ink = GOLD, tint = [0.74, 0.50, 1], power = 1, follow = null, bare = false, roof = null }) { const c = { at, X: x, Y: y, r, t: 0, draw, long, spin, turn: roll() * TAU, which: Math.floor(roll() * 60), star, big, ink, tint, strong: power, waved: 9, x: null, y: null, drawn: 0, gone: 0, wave: 0, power: 1, fast: 0, follow, bare, roof }; circles.push(c); return c; }
+  function circle({ at, x = [1, 0, 0], y = [0, 0, -1], r, draw = 1.2, long = 9, spin = 0.35, star = 8, big = false, ink = GOLD, tint = [0.74, 0.50, 1], power = 1, follow = null, bare = false, roof = null }) { const c = { at, X: x, Y: y, r, t: 0, draw, long, spin, turn: roll() * TAU, which: Math.floor(roll() * 60), star, big, ink, tint, strong: power, waved: 9, x: x.map(v => v * r), y: y.map(v => v * r), drawn: 0, gone: 0, wave: 0, power: 1, fast: 0, follow, bare, roof }; circles.push(c); return c; }
   /** Something goes out from it: it turns faster for a moment, and a ring runs to its edge. */
   const beat = c => { if (c) { c.waved = 0; c.fast = 1; } };
   function turning(dt) {
