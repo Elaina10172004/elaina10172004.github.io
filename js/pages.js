@@ -96,7 +96,7 @@ export function createPages({ stage, films, marks = [], below, still = false, re
     set held(h) { drag = h; if (h || y > 1) return; const to = goal ?? q; on = to % 1 > EPS && to % 1 < 1 - EPS; u = 0; if (goal === null) { v = 0; if (!on) q = Math.round(q); } else if (!on) goal = Math.round(goal); },
     turn, jump, measure, /** The finger that is down has something else to do. */ drop: lift,
     /** The page somebody has jumped to while its picture was still being built, or −1: the jump comes as soon as it is there. */
-    get awaited() { return later; }, /** Somebody has pushed, and the next page is not ready yet. */ get wishing() { return wish; },
+    get awaited() { return later; }, /** Somebody has pushed, and the next page is not ready yet. */ get wishing() { return wish; }, /** The film of a page has been begun, but its picture is not there yet. */ get halted() { return on && goal === null && !ready(Math.floor(q + EPS) + 1); },
     /** To page `i`: the next one is turned to, any other is cut to, and plays from its beginning. */
     go(i) {
       const at = Math.ceil(q - EPS), here = y <= 1 && !slide; later = -1;

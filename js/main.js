@@ -30,8 +30,8 @@ const dust = createDust($('#dust'), cell); let flight = null;
 /* ---- the pages ---- */
 const NAMES = ['top', 'about', 'drive', 'plan', 'map', 'stars', 'made', 'contact']; if (!still) { NAMES.splice(4, 1); $('#tape a[href="#map"]').remove(); }      // the junction and the city are one page; without motion they are two pictures
 const pageOf = id => NAMES.indexOf(id === 'map' && !still ? 'plan' : id);
-let drive = null, asked = false, cutting = 0, asking = 0;      // asking: since when somebody has been waiting for the next page
-const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || (!!drive?.baked && (drive.rehearsed || (asking > 0 && performance.now() - asking > 2200))) || plain());      // rather a moment's rest before the film than a halt in the middle of it
+let drive = null, asked = false, cutting = 0, asking = 0, enough = false;      // asking: since when somebody has been waiting for the drive although it is there; enough: waited for long enough, it begins as it is
+const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!flight || root.classList.contains('no-cast') : i >= pageOf('stars') || (!!drive?.baked && (drive.rehearsed || enough)) || plain());      // rather a moment's rest before the film than a halt in the middle of it
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
 const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [1, 2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || walk.on || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
@@ -114,6 +114,8 @@ $('#tongue').addEventListener('click', () => { const lang = root.dataset.lang ==
    slows down, stands still while that is done, and goes on again. Whoever touches the page comes first. */
 let wind = 1, hushed = false, touched = -1e9;
 for (const n of ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'touchmove', 'keydown']) addEventListener(n, () => { touched = performance.now(); hushed = false; }, { passive: true, capture: true });
+/** Somebody has turned the page, or has come straight to it, and it cannot begin yet. */
+const waiting = () => pages.wishing || pages.awaited > 1 || pages.halted;
 const lull = {
   /** Resolves as soon as no film runs. */
   async rest() { while (!resting()) await breath(); },
@@ -121,7 +123,7 @@ const lull = {
   async fall() { for (let idle = 0, t = performance.now(); !(hushed && wind === 0) && !lull.hurry() && idle < 9000 && !road.classList.contains('on');) { await breath(); const now = performance.now(); if (!resting()) { hushed = false; idle = 0; } else { idle += now - t; if (now - touched > (scene === 'about' ? 280 : 700) && !portrait?.stirs) hushed = true; } t = now; } },
   rise() { hushed = false; },
   /** Somebody has turned the page already and waits for the next one. */
-  hurry: () => (pages.wishing || pages.awaited > 1) && !!drive?.baked,
+  hurry: () => waiting() && !!drive?.baked,
 };
 /** The first or the second page is on, and what it had to show is over. The drive itself does not wait for anything. */
 const resting = () => road.classList.contains('on') || ((scene === 'top' ? !flight?.writing : scene === 'about' && after > OUT.home && !outing()) && pages.resting && scrollY < 1);
@@ -183,7 +185,7 @@ const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hou
 
 /* ---- one step of everything that is in view ---- */
 function tick(dt, now) {
-  const { H, W } = spots; if (!(pages.wishing || pages.awaited > 1)) asking = 0; else if (!asking) asking = performance.now(); pages.tick(dt); clock += dt; led -= dt; const air = pages.paused ? 0 : dt, film = pages.time, T = reel(film), past = Math.max(0, scrollY), frozen = looks(film) && !still;
+  const { H, W } = spots; if (!drive?.baked || !waiting()) asking = 0; else if (!asking) asking = performance.now(); else if (performance.now() - asking > 2200) enough = true; pages.tick(dt); clock += dt; led -= dt; const air = pages.paused ? 0 : dt, film = pages.time, T = reel(film), past = Math.max(0, scrollY), frozen = looks(film) && !still;
   moving = T !== before ? 0.12 : moving - dt; const runs = moving > 0, rush = Math.abs(film - passed) > dt * 5; before = T; passed = film;      // `rush`: the film is only passed through, on the way to another page
   look.x += (look.tx - look.x) * (1 - Math.exp(-dt * 3)); look.y += (look.ty - look.y) * (1 - Math.exp(-dt * 3));
   const L = T, a = T - AT.draw, t = T - AT.zero, N = T - AT.map;                                  // seconds into the leap, the portrait, the drive, the nightfall
@@ -252,7 +254,7 @@ function tick(dt, now) {
       if (r) { shot = r; stale = false; filmAt = t; }
     }
     const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
-  } else if (drive && !drive.baked && (!flight?.writing || pages.awaited > 1)) drive.warm();
+  } else if (drive && !drive.baked && (!flight?.writing || waiting())) drive.warm();
   const veil = plain() ? span(2.2, 3.4, t) * (1 - span(0.3, 1.4, N)) : 1 - span(1.7, 2.4, N); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
 
   /* the stars: lights of the city rise into the sky */
