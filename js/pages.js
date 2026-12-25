@@ -34,7 +34,8 @@ export function createPages({ stage, films, marks = [], below, still = false, re
   let q = 0, v = 0, u = 0, on = false, goal = null, push = 0, paused = false, wish = false, later = -1, drag = false, slide = null, calm = 9, touching = false, under = false;
   const film = p => { const i = clamp(Math.ceil(p - 1e-9), 0, F - 1); return i ? start[i] + films[i] * (p - i + 1) : 0; }, long = () => films[clamp(Math.floor(q + EPS) + 1, 1, F - 1)];
 
-  function measure() { H = stage.offsetHeight; const most = Math.max(H, document.documentElement.scrollHeight - innerHeight); tops = below.map(e => Math.min(Math.round(e.getBoundingClientRect().top + scrollY), most)); fits = below.every(e => e.offsetHeight <= H * 1.06); }
+  function measure() { const j = y > 1 && !slide ? low() : -1, off = j < 0 ? 0 : y - tops[j], was = H; H = stage.offsetHeight; const most = Math.max(H, document.documentElement.scrollHeight - innerHeight); tops = below.map(e => Math.min(Math.round(e.getBoundingClientRect().top + scrollY), most)); fits = below.every(e => e.offsetHeight <= H * 1.06);
+    if (j >= 0 && Math.abs(H - was) > 60) { y = tops[j] + (fits || Math.abs(off) < 4 ? 0 : Math.min(off, Math.max(0, (tops[j + 1] ?? most) - tops[j]))); scrollTo({ top: y, behavior: 'instant' }); } }      // a phone has been turned: the same page stays in the window
   /** Which of the pages further down fills most of the window; −1 on the stage. */
   const low = (at = y) => { let j = -1; tops.forEach((t, k) => { if (at >= t - H * 0.35) j = k; }); return j; };
   /** Browsers round the place they scroll to, so a glide keeps its own, exact one: otherwise it would never quite arrive. */

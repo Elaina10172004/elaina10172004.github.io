@@ -61,7 +61,7 @@ float surface(vec3 p, bool fine){
   vec3 w = drift(p);
   vec3 a = texture(uPuffs, w * .098).rgb * 2. - 1.;
   float roll = .5 + .5 * sin(w.x * .37 + 1.7 * sin(w.z * .23 + .8)) * cos(w.z * .29 - .4);
-  float side = smoothstep(.40, 1.10, abs(p.x + .3) / (1.3 + p.z * .60));
+  float side = smoothstep(.40, 1.10, abs(p.x + .3) / ((1.3 + p.z * .60) * max(1., uAspect / 1.62)));      // they pile up towards the sides of the picture, however wide it is
   float far = smoothstep(5., 26., p.z);
   float base = -2.42 + side * (.15 + roll * 2.05) + far * (.25 + roll * 1.75);
   float f = a.r * 1.80 + a.g * .98 + a.b * .44 - .56 - .68 * (p.y - base) - .60 * max(p.y - .15, 0.);   // nothing floats high

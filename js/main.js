@@ -9,6 +9,7 @@ import { createBar } from './bar.js';
 import { createStars } from './stars.js';
 import { createVisit } from './visit.js';
 import { createWalk } from './walk.js';
+import { createWide } from './wide.js';
 import { createDust } from './dust.js';
 import { AT, CUES, FILMS, GREEN, reel, when, looks } from './cues.js';
 import { watchPulls } from './prs.js';
@@ -35,8 +36,8 @@ const plain = () => road.classList.contains('plain'), ready = i => (i < 2 ? !!fl
 /** Go somewhere else behind a curtain of paper. */
 const cut = f => { if (still) { f(); return; } clearTimeout(cutting); root.classList.add('cut'); cutting = setTimeout(() => { f(); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('cut'))); }, 200); };
 const films = FILMS(still), pages = createPages({ stage, films, marks: still ? [] : [1, 2 + GREEN / films[3]], below: [made, foot], still, ready, busy: e => stars.busy || guest.busy || walk.on || !!e.target.closest?.('#dial, .zoom'), cut }), bar = createBar(barEl, pages);
-const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: (p, among) => drive?.mark(p, among) ?? null, reach: (w, h) => drive?.reach(w, h) ?? 1.25, get deep() { return drive?.deep ?? 1.25; }, tilt: (p, el, from) => drive?.tilt(p, el, from) ?? [-30, 48], get whole() { return !!drive?.complete; } }, drop: pages.drop });      // the reader's hands on the floating island
-const walk = createWalk(road, { still: still || !rich, drive: () => drive, spark });      // and the reader in the witch's shoes
+const guest = createVisit(road, { still: still || !rich, see: { spot: (x, y) => drive?.spot(x, y) ?? null, mark: (p, among) => drive?.mark(p, among) ?? null, reach: (w, h) => drive?.reach(w, h) ?? 1.25, get deep() { return drive?.deep ?? 1.25; }, tilt: (p, el, from) => drive?.tilt(p, el, from) ?? [-30, 48], get whole() { return !!drive?.complete; }, get fires() { return !!drive?.fires; } }, drop: pages.drop });      // the reader's hands on the floating island
+const wide = createWide({ bar: barEl, still: still || !rich, refit: lies => { dust.resize(...(lies ? [wide.w, wide.h] : [width, height])); fitDrive(); } }), walk = createWalk(road, { still: still || !rich, drive: () => drive, wide, spark });      // and the reader in the witch's shoes, on a phone across the whole screen
 const DRAWN = [[0, 0], [1.1, 0.2], [3.1, 0.546], [5, 1]], INKS = [[0.42, 0.38, 0.62], [0.17, 0.16, 0.40]], PAINTS = [[0.95, 0.66, 0.74], [0.81, 0.78, 0.93], [1, 0.85, 0.54], [0.61, 0.70, 1], [0.98, 0.86, 0.80]];
 /* The picture is finished, and the broom goes to its place at once. A little later, and now and then after that, it gets up and wipes across the picture: the drawing underneath shows until the paint
    has flowed together again. `home`: seconds to its place, `first`, `every`, `lasts`: seconds between and of its outings, `ways`: places on the picture, 0 to 1. */
@@ -72,7 +73,7 @@ function survey() {
   root.classList.toggle('short', up && W <= 640 && seen < 720); root.classList.toggle('tiny', up && W <= 640 && seen < 600);
   if (up) { const art = `${Math.round(Math.max(130, Math.min(W, H * 0.5, seen - barEl.offsetHeight - 66 - about.querySelector('.words').offsetHeight)))}px`; if (about.style.getPropertyValue('--art') !== art) { about.style.setProperty('--art', art); portrait?.resize(); } } else about.style.removeProperty('--art');
   const hb = heading.getBoundingClientRect(), kb = knobs.getBoundingClientRect(); spots = { H, W, line: [hb.left - 10, hb.top - base.top + hb.height * 0.62, headline.getBoundingClientRect().width * 0.9],
-    seen, lip: (heroFoot.offsetHeight + hidden) / H, rim: (nightFoot.offsetHeight + hidden) / H, low: seen - heroFoot.offsetHeight, side: parseFloat(fc.paddingLeft), made: top(made), foot: top(foot), footH: foot.offsetHeight, fine: foot.offsetHeight - foot.querySelector('.fine').offsetTop, words: { top: closing.offsetTop, bottom: closing.offsetTop + closing.offsetHeight, right: ends(closing) }, said: ends(heroFoot.querySelector('.who')), knobs: { left: kb.left, bottom: kb.bottom - base.top }, art: { x: box.left - base.left, y: box.top - base.top, w: box.width }, nook: rich ? nook(parseFloat(fc.paddingLeft), seen - barEl.offsetHeight) : null }; flight?.resize(W, H, spots.low, spots.side, spots.said);
+    seen, lip: (heroFoot.offsetHeight + hidden) / H, rim: (nightFoot.offsetHeight + hidden) / H, low: seen - heroFoot.offsetHeight, side: parseFloat(fc.paddingLeft), made: top(made), foot: top(foot), footH: foot.offsetHeight, fine: foot.offsetHeight - foot.querySelector('.fine').offsetTop, words: { top: closing.offsetTop, bottom: closing.offsetTop + closing.offsetHeight, right: ends(closing) }, said: ends(heroFoot.querySelector('.who')), knobs: { left: kb.left, bottom: kb.bottom - base.top }, crest: parseFloat(getComputedStyle(knobs).paddingTop) || 0, art: { x: box.left - base.left, y: box.top - base.top, w: box.width }, nook: rich ? nook(parseFloat(fc.paddingLeft), seen - barEl.offsetHeight) : null }; flight?.resize(W, H, spots.low, spots.side, spots.said, spots.crest);
 }
 function resize() {
   const w = innerWidth, h = stage.clientHeight; if (w !== width || h !== height) { width = w; height = h; sky?.resize(w, h); dust.resize(w, h); portrait?.resize(); survey(); fitStars(); fitDrive(); skyAt = -1; stale = true; stops = null; }
@@ -90,7 +91,7 @@ function fitStars() {
 }
 const lying = matchMedia('(max-height: 620px) and (orientation: landscape)');      // the sign stands beside the bar, not above it
 function fitDrive() {
-  if (!drive) return; stale = true; const w = lot.clientWidth, h = lot.clientHeight, tall = h > w && innerWidth <= 900, beats = road.querySelector('.beats'), need = Math.max(...$$('#drive .beat').map(e => e.offsetHeight)), low = barEl.offsetHeight + (tall ? 42 : 0) + h - (spots.seen ?? h);
+  if (!drive) return; stale = true; const w = lot.clientWidth, h = lot.clientHeight; if (wide.lying) { drive.resize(w, h, { share: 1, reach: 0, right: 0, words: [0, 0], floor: 0.05, foot: 0.1 }); return; } const tall = h > w && innerWidth <= 900, beats = road.querySelector('.beats'), need = Math.max(...$$('#drive .beat').map(e => e.offsetHeight)), low = barEl.offsetHeight + (tall ? 42 : 0) + h - (spots.seen ?? h);
   const share = tall ? Math.min(0.69, Math.max(0.28, 1 - (need + low + 18) / h)) : 1; road.style.setProperty('--share', (share + 0.015).toFixed(4));
   const last = beats.lastElementChild, top = beats.getBoundingClientRect().top, end = Math.max(...[...last.children].map(e => e.getBoundingClientRect().bottom)) - top;      // how far down the words over the city reach: it is darker behind them
   const range = document.createRange(), reach = tall ? 0 : Math.max(...[...beats.firstElementChild.children].map(e => { range.selectNodeContents(e); return range.getBoundingClientRect().right; })) / w;
@@ -213,7 +214,7 @@ function tick(dt, now) {
   if (portrait && inAbout) {
     if (!still) {
       const bare = after > 0 && t < -0.5, on = p => p && p.x > art.x && p.x < art.x + art.w && p.y > art.y && p.y < art.y + art.w, hand = !bare ? null : on(mouse) ? mouse : dab && (dab.id !== null || (dab.left -= dt) > 0) && on(dab) ? dab : null, b = flight?.broom, out = bare && b && !!outing() && on({ x: b.x + size * 90, y: b.y });
-      roam = !bare ? 0 : (hand || (drive?.strains && after < 8)) && !outing() ? roam : roam + dt;                                 // it does not get in the way of a hand
+      roam = !bare ? 0 : (hand || (drive?.strains && after < 8) || (drive?.baked && !drive.rehearsed && after < 9)) && !outing() ? roam : roam + dt;                                 // it does not get in the way of a hand
       portrait.wipe('hand', hand ? hand.x - art.x : 0, hand ? hand.y - art.y : 0, hand ? 146 : 0); portrait.wipe('broom', b ? b.x - art.x : 0, b ? b.y - art.y : 0, out ? 112 : 0);
     }
     portrait.update(s, dt, true, !busy || !runs);
@@ -244,7 +245,7 @@ function tick(dt, now) {
   if (inAbout && flight && !still) { const cut = L < LEAP.end - 0.6 ? unit((flight.broom.x + 20 - spots.line[0]) / (spots.line[2] / 0.9 + 20)) : 1; heading.style.clipPath = cut >= 1 ? '' : `inset(-20% ${((1 - cut) * 100).toFixed(1)}% -20% -4%)`; }      // the broom brushes the heading onto the page
 
   /* the drive */
-  const free = inDrive && pages.page === pageOf('drive') && pages.resting && past === 0 && !!drive?.baked; walk.tick(dt, free); guest.tick(dt, free && !walk.on, mouse, look); guest.view.foot = walk.foot;
+  const free = inDrive && pages.page === pageOf('drive') && pages.resting && past === 0 && !!drive?.baked; wide.tick(dt); walk.tick(dt, free); guest.tick(dt, free && !walk.on, mouse, look); guest.view.foot = walk.foot;
   if (inDrive) {
     /* only the words of the page the way leads to, and none while a page is just passed through */
     const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here !== 1 ? '-1' : t >= CUES.aside[1] - 0.5 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
@@ -254,7 +255,7 @@ function tick(dt, now) {
       if (r) { shot = r; stale = false; filmAt = t; }
     }
     const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
-  } else if (drive && !drive.baked && (!flight?.writing || waiting())) drive.warm();
+  } else if (drive) { drive.rest(); if (!drive.baked && (!flight?.writing || waiting())) drive.warm(); }
   const veil = plain() ? span(2.2, 3.4, t) * (1 - span(0.3, 1.4, N)) : 1 - span(1.7, 2.4, N); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
 
   /* the stars: lights of the city rise into the sky */
@@ -300,7 +301,7 @@ document.fonts?.ready.then(() => { survey(); fitDrive(); fitStars(); });
 /** Resolves once a few pictures in a row have come on time. */
 const calm = most => new Promise(done => { const t0 = performance.now(); let last = t0, good = 0; const step = now => { good = now - last < 21 ? good + 1 : 0; last = now; if (good > 4 || now - t0 > most) done(); else requestAnimationFrame(step); }; requestAnimationFrame(step); });
 async function meetHer() {
-  const c = await createCast($('#cast')); if (!c) throw 0; flight = createFlight(c, { dust, still }); flight.lang = root.dataset.lang; flight.resize(spots.W, spots.H, spots.low, spots.side, spots.said);
+  const c = await createCast($('#cast')); if (!c) throw 0; flight = createFlight(c, { dust, still }); flight.lang = root.dataset.lang; flight.resize(spots.W, spots.H, spots.low, spots.side, spots.said, spots.crest);
   if (pages.place > 0 || still) { flight.begin(true); return; }
   await Promise.race([sky.up, new Promise(r => { setTimeout(r, 1500); })]); await calm(700); flight.begin(pages.place > 0); while (flight.writing && pages.place === 0) await breath(); for (let n = 0; !flight.seated && pages.place === 0 && n < 200; n++) await breath();
 }

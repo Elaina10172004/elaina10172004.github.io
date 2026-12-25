@@ -1,6 +1,7 @@
-// What a witch can do here: a broom that waits beside a cat until somebody finds it, a small golden star that knows the way there, and rockets on a
-// roof that call the night. The shapes are made beforehand by a worker, `createSpells` moves them and paints what glows.
+// What a witch can do here: a broom that waits beside a cat until somebody finds it, a small golden star that knows the way there, and fireworks that
+// call the night: by themselves, or when somebody lights a rocket on the roof (show.js). The shapes are made beforehand by a worker, `createSpells` moves them and paints what glows.
 import { Kit, dice, tint } from './kit.js';
+import { createShow } from './show.js';
 
 const TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t, unit = t => Math.min(1, Math.max(0, t)), smooth = t => { t = unit(t); return t * t * (3 - 2 * t); }, near = d => ((d % TAU) + 3 * Math.PI) % TAU - Math.PI, mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)], ring = (n, f) => Array.from({ length: n }, (_, i) => f(i / n * TAU, i));
 
@@ -70,26 +71,18 @@ export function rockets(k) {
 }
 
 /* ---- fireworks ---- */
-const GOLD = [1, 0.78, 0.34], hue = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.5), PAIRS = [['#ffd36a', '#ff7fae'], ['#8fd8ff', '#b58cff'], ['#ff8f6a', '#ffe08a'], ['#ff9fd0', '#fff0b0'], ['#9df0c4', '#7fb8ff'], ['#c79cff', '#ff9fc4']].map(p => p.map(hue)), COATS = ['#e0566a', '#4f78c9', '#e8a13c', '#8a5cc8', '#3f9a86', '#d96fa6'].map(h => hue(h).map(v => v ** 1.45));
-/** Outlines a picture in the sky is made of, about as large as from −1 to 1. */
-const walk = (line, n) => { const l = [0]; for (let i = 1; i < line.length; i++) l.push(l[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1])); return Array.from({ length: n }, (_, j) => { const s = (j + 0.5) / n * l.at(-1); let i = 1; while (l[i] < s) i++; const t = (s - l[i - 1]) / (l[i] - l[i - 1] || 1); return [lerp(line[i - 1][0], line[i][0], t), lerp(line[i - 1][1], line[i][1], t)]; }); };
-const FIGURES = {
-  star: () => walk(ring(11, (_, i) => { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.42 : 1; return [Math.cos(a) * r, Math.sin(a) * r]; }), 130).map(p => [...p, 0]),
-  heart: () => walk(Array.from({ length: 41 }, (_, i) => { const a = i / 40 * TAU; return [0.95 * Math.sin(a) ** 3, 0.80 * Math.cos(a) - 0.31 * Math.cos(2 * a) - 0.12 * Math.cos(3 * a) - 0.05 * Math.cos(4 * a) + 0.08]; }), 130).map(p => [...p, 0]),
-  hat: () => [...walk([[-0.44, -0.30], [-0.30, 0.10], [-0.16, 0.52], [0.02, 0.86], [0.22, 1.06], [0.46, 1.08], [0.58, 0.94], [0.52, 0.80], [0.38, 0.86], [0.30, 0.74], [0.32, 0.40], [0.40, 0.02], [0.46, -0.30]], 84).map(p => [...p, 0]), ...walk(Array.from({ length: 33 }, (_, i) => { const a = i / 32 * TAU; return [Math.cos(a) * 1.18, Math.sin(a) * 0.24 - 0.44]; }), 84).map(p => [...p, 0]), ...walk([[-0.42, -0.20], [0.0, -0.32], [0.45, -0.20]], 30).map(p => [...p, 1]), ...walk(ring(11, (_, i) => { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.07 : 0.17; return [0.02 + Math.cos(a) * r, -0.05 + Math.sin(a) * r]; }), 24).map(p => [...p, 1])],
-  cat: () => [...walk([[-0.62, 0.30], [-0.72, 0.98], [-0.28, 0.66], [0.28, 0.66], [0.72, 0.98], [0.62, 0.30], [0.70, -0.06], [0.52, -0.46], [0.20, -0.66], [-0.20, -0.66], [-0.52, -0.46], [-0.70, -0.06], [-0.62, 0.30]], 124).map(p => [...p, 0]), ...[-1, 1].flatMap(q => [...ring(12, a => [q * 0.29 + Math.cos(a) * 0.10, 0.10 + Math.sin(a) * 0.13, 1]), ...walk([[q * 0.40, -0.20], [q * 0.98, -0.12]], 9).map(p => [...p, 0]), ...walk([[q * 0.40, -0.30], [q * 0.94, -0.38]], 9).map(p => [...p, 0])]), ...walk([[-0.18, -0.34], [-0.08, -0.40], [0, -0.28], [0.08, -0.40], [0.18, -0.34]], 18).map(p => [...p, 1])],
-};
-const SHOW = ['peony', 'willow', 'heart', 'ring', 'star', 'aster', 'cat', 'palm', 'hat'];      // what the rockets of the box become, one after the other
+const GOLD = [1, 0.78, 0.34], hue = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.5), COATS = ['#e0566a', '#4f78c9', '#e8a13c', '#8a5cc8', '#3f9a86', '#d96fa6'].map(h => hue(h).map(v => v ** 1.45));
+const SHOW = ['rainbow', 'heart', 'willow', 'galaxy', 'star', 'petals', 'again', 'split', 'hat'];      // what the rockets of the box become, one after the other
 
-const NIGHT = 20.7, COME = 3.6, STAY = 26, LEAVE = 7;      // the hour the first rocket calls; seconds until it is there, how long it stays after the last rocket, and until the sun is back
-const LIGHT = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;      // a phone gets fewer sparks
+const NIGHT = 20.7, COME = 3.0, STAY = [5, 26], LEAVE = 7;      // the hour the fireworks call; seconds until it is there, how long it stays after them, for whoever looks at the island and for whoever is on it, and until the sun is back
+const SOON = [4.6, 11], THEN = [14, 30], AGAIN = [50, 75];      // seconds of peace before the fireworks begin by themselves, for the same two: the first time, after a visit elsewhere, and after the last time
 const MOTES = Float32Array.from({ length: 162 }, (_, i) => { const v = Math.sin(i * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); });
 
 /** `out`: lists of 12 numbers for whoever draws the shapes; see yard.js. */
-export function createSpells() {
-  const roll = dice(8117), out = { broom: [], rocket: [], cat0: [], cat1: [], gong: [] }, dust = [], stars = [], peal = { at: null, now: 0, v: 0, turn: 0 }, rockets = [], bursts = [], later = []; let news = [], clock = 0, place = null, puss = null, box = null, taken = false, held = 0, trail = 0, fired = 0, dusk = 0, calm = 99, glint = 0, shine = 0, swing = 0, lag = 0, was = 0, puffs = null, high = 0, gaze = 1.2, fog = 0, rung = false, hasten = 1;      // hasten: how much sooner it is day again: as soon as she leaves the island, since the page around it is a bright one
-  const say = (what, p, more) => news.push({ what, p, ...more }), any = (a, b) => a + (b - a) * roll(), away = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  const bit = (p, v, long, r, c, { fall = 0, drag = 0.6, star = 0.5, a = 1 } = {}) => { if (dust.length < 420) dust.push({ p: [...p], v: [...v], t: 0, long, r, c, fall, drag, star: roll() < star, a, w: roll() * 9 }); };
+export function createSpells(blaze) {
+  const roll = dice(8117), out = { broom: [], rocket: [], cat0: [], cat1: [], gong: [] }, dust = [], stars = [], peal = { at: null, now: 0, v: 0, turn: 0 }, rockets = [], later = []; let news = [], clock = 0, place = null, puss = null, box = null, taken = false, held = 0, trail = 0, fired = 0, dusk = 0, calm = 99, glint = 0, shine = 0, wide = 0, swing = 0, lag = 0, was = 0, puffs = null, high = 0, gaze = 1.2, fog = 0, rung = false, hasten = 1, shows = 0, peace = 0, gone = 0, stage = null, seat = -1;      // hasten: how much sooner it is day again: as soon as the reader goes on, since the next page begins with a bright one; peace: how long nothing has gone off; seat: whether somebody looks at the island (0) or stands on it (1)
+  const say = (what, p, more) => news.push({ what, p, ...more }), show = createShow(blaze, say), any = (a, b) => a + (b - a) * roll(), away = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const bit = (p, v, long, r, c, { fall = 0, drag = 0.6, star = 0.5, a = 1 } = {}) => { if (dust.length < 500) dust.push({ p: [...p], v: [...v], t: 0, long, r, c, fall, drag, star: roll() < star, a, w: roll() * 9 }); };
   const shower = (p, n, { v = 1.6, r = 0.05, long = 1.1, c = GOLD, fall = 1.2, up = 0.5 } = {}) => { for (let i = 0; i < n; i++) { const a = roll() * TAU, h = any(-1, 1), s = Math.sqrt(1 - h * h), q = v * any(0.35, 1); bit(p, [Math.cos(a) * s * q, h * q + up, Math.sin(a) * s * q], long * any(0.5, 1), r * any(0.5, 1.2), roll() < 0.3 ? [1, 0.95, 0.82] : c, { fall }); } };
 
   /** Where a point of something is that stands at `p`, looks along `yaw` and has its front up by `lean`. */
@@ -141,36 +134,30 @@ export function createSpells() {
   }
 
   /* ---- rockets ---- */
-  /** One goes up from `from`; seen from `eye` it bursts at `to`. */
-  function launch(from, to, kind, { pair = PAIRS[Math.floor(roll() * PAIRS.length)], size = 1, fuse = 0.9, coat = COATS[fired % COATS.length] } = {}) { rockets.push({ from, to, kind, pair, size, t: -fuse, long: any(1.25, 1.5), coat, lean: any(-0.05, 0.05), trail: 0 }); if (fuse > 0.5) say('fuse', from); }
-  function burst(p, kind, [a, b], size, eye) {
-    const l = Math.hypot(p[0] - eye[0], p[2] - eye[2]) || 1, sx = -(p[2] - eye[2]) / l, sz = (p[0] - eye[0]) / l, R = 15 * size, few = LIGHT ? 0.6 : 1, bits = [], add = (x, y, z, c = 0) => bits.push(x * R, y * R, z * R, roll(), c), o = { p, t: 0, kind, a, b, k: 2.1, fall: 1.5, tail: 0.26, long: 3.0, size, w: 0.40, sparkle: 0.5, bold: 1 };
-    const ball = (n, r, c, rough = 0.05, flat = 1) => { n = Math.round(n * few); const turn = roll() * TAU; for (let i = 0; i < n; i++) { const h = 1 - 2 * (i + 0.5) / n, s = Math.sqrt(1 - h * h), t = turn + i * 2.39996, q = r * (1 + any(-rough, rough)); add(Math.cos(t) * s * q, h * q * flat, Math.sin(t) * s * q, c); } };
-    if (FIGURES[kind]) { for (const [x, y, c] of FIGURES[kind]()) add(sx * x * 0.92 + any(-0.012, 0.012), y * 0.92 + 0.08, sz * x * 0.92 + any(-0.012, 0.012), c); Object.assign(o, { k: 3.0, fall: 0.45, tail: 0.10, long: 3.6, w: 0.50, sparkle: 1, bold: 1.45 }); }
-    else if (kind === 'willow') { ball(120, 0.98, 0, 0.18); Object.assign(o, { a: [1, 0.76, 0.34], b: [1, 0.46, 0.16], k: 1.45, fall: 3.0, tail: 0.95, long: 4.4, w: 0.27, sparkle: 0.8 }); }
-    else if (kind === 'palm') { for (let i = 0; i < 11; i++) { const t = i / 11 * TAU + any(-0.1, 0.1), h = 0.55 + any(-0.12, 0.12); for (let j = 0; j < 11; j++) { const q = 0.40 + j * 0.062, e = t + any(-0.05, 0.05); add(Math.cos(e) * q * 0.98, h * q + 0.10 + any(-0.03, 0.03), Math.sin(e) * q * 0.98, j > 8 ? 1 : 0); } } Object.assign(o, { a: [1, 0.70, 0.28], k: 1.7, fall: 3.6, tail: 0.34, long: 3.7, w: 0.36 }); }
-    else if (kind === 'ring') { const t = any(-0.5, 0.5), c = Math.cos(1.1), q = Math.sin(1.1), n = Math.round(64 * few); for (let i = 0; i < n; i++) { const e = i / n * TAU, x = Math.cos(e), z = Math.sin(e); add(x * 1.08, z * q * 0.95 + x * t * 0.4, z * c * 1.08, 0); } ball(70, 0.50, 1); }
-    else if (kind === 'aster') { ball(190, 1.02, 0, 0.03); ball(60, 0.40, 1, 0.1); Object.assign(o, { k: 1.8, tail: 0.62, long: 3.0, w: 0.30, fall: 2.0 }); }
-    else { ball(150, 1, 0); ball(76, 0.60, 1); o.crackle = roll() < 0.6; }
-    o.bits = new Float32Array(bits); o.n = bits.length / 5; bursts.push(o); if (bursts.length > 11) bursts.shift(); say('boom', p, { big: size, kind });
-  }
+  /** One goes up from the box and bursts at `to`. */
+  function launch(from, to, kind, { size = 1, fuse = 0.9, coat = COATS[fired % COATS.length] } = {}) { rockets.push({ from, to, kind, size, t: -fuse, long: any(1.25, 1.5), coat, lean: any(-0.05, 0.05), trail: 0 }); say('fuse', from); }
   /** Where in the sky, seen from her eyes: before her, high enough to be over the roofs, and wherever nothing hangs already. */
   const aim = (foot, from) => { const a = foot.yaw + any(-0.42, 0.42), d = any(24, 33), x = foot.eye[0] + Math.cos(a) * d, z = foot.eye[2] - Math.sin(a) * d, k = Math.min(1, 34 / Math.hypot(x - from[0], z - from[2])); return [lerp(from[0], x, k), Math.max(27, foot.eye[1] + any(12, 19)), lerp(from[2], z, k)]; };
   function sky(dt, w) {
     const eye = w.foot.eye; for (let i = later.length - 1; i >= 0; i--) if ((later[i].t -= dt) < 0) { later[i].f(); later.splice(i, 1); }
     for (let i = rockets.length - 1; i >= 0; i--) {
       const r = rockets[i], was = r.t; r.t += dt; if (r.t < 0) { if (box && r.t > -0.85) bit([r.from[0] + 0.03, r.from[1] + 0.40 - 0.1 * unit(-r.t), r.from[2] + 0.02], [any(-0.6, 0.6), any(0.2, 1.3), any(-0.6, 0.6)], 0.35, 0.013, [1, 0.86, 0.5], { fall: 4, star: 0.2 }); continue; }
-      if (was < 0) { say('whistle', r.from); shower(r.from, 22, { v: 1.5, r: 0.035, long: 0.6 }); } const u = r.t / r.long; if (u >= 1) { rockets.splice(i, 1); burst(r.to, r.kind, r.pair, r.size, eye); continue; }
+      if (was < 0) { say('whistle', r.from); shower(r.from, 22, { v: 1.5, r: 0.035, long: 0.6 }); } const u = r.t / r.long; if (u >= 1) { rockets.splice(i, 1); show.shell(r.kind, r.to, stage, r.size); if (!show.on) begin(); continue; }
       const p = path(r, u); r.trail += dt * 90; while (r.trail > 1) { r.trail--; const q = path(r, Math.max(0, u - roll() * dt / r.long)); bit(q, [any(-0.3, 0.3), any(-1.6, -0.4), any(-0.3, 0.3)], any(0.4, 0.95), any(0.03, 0.075), roll() < 0.4 ? [1, 0.94, 0.76] : GOLD, { fall: 1.2, star: 0.35 }); } r.now = p;
     }
-    for (let i = bursts.length - 1; i >= 0; i--) { const b = bursts[i], was = b.t; b.t += dt; if (b.crackle && was < 1.25 && b.t >= 1.25) say('crackle', b.p); if (b.t > b.long * 1.05) bursts.splice(i, 1); }
     if (peal.at) {                                                                                // the great bell: at the end of every swing its clapper strikes, and a ring of gold goes out from it
       const n = Math.max(1, Math.ceil(dt / 0.02)); for (let i = 0; i < n; i++) { peal.v += (-8.6 * Math.sin(peal.now) - 0.34 * peal.v) * dt / n; peal.now += peal.v * dt / n; } const turn = Math.sign(peal.v); if (turn !== peal.turn && Math.abs(peal.now) > 0.17) { const much = unit(Math.abs(peal.now) / 0.7), p = [peal.at[0], peal.at[1] - 0.8, peal.at[2]]; say('gong', p, { much: 0.35 + 0.65 * much });
         for (let i = 0; i < 110; i++) { const a = (i + roll()) / 110 * TAU, c = Math.cos(a), s_ = Math.sin(a), v = any(8.8, 10) * (0.5 + 0.5 * much); bit([p[0] + c * 3.2, p[1] + any(-0.15, 0.15), p[2] + s_ * 3.2], [c * v, any(-0.2, 0.4), s_ * v], any(1.8, 3.0), any(0.08, 0.20), i % 4 ? GOLD : [1, 0.95, 0.82], { drag: 0.35, star: 0.85 }); }
         if (dusk > 0.6 || w.foot.dim > 0.6) for (let i = 0; i < 4; i++) later.push({ t: any(0.1, 1.4), f: () => { const a = w.foot.yaw + any(-0.9, 0.9), h = any(0.32, 0.72), q = [Math.cos(a) * Math.cos(h), Math.sin(h), -Math.sin(a) * Math.cos(h)], side = roll() < 0.5 ? -1 : 1; stars.push({ t: 0, long: any(0.7, 1.2), p: eye.map((e, j) => e + q[j] * 120), v: [Math.sin(a) * 62 * side, any(-34, -18), Math.cos(a) * 62 * side] }); } }); } peal.turn = turn;
     }
     for (let i = stars.length - 1; i >= 0; i--) { const d = stars[i]; d.t += dt; for (let e = 0; e < 3; e++) d.p[e] += d.v[e] * dt; if (d.t > d.long) stars.splice(i, 1); }
-    calm = rockets.length || bursts.length || later.length ? 0 : calm + dt; dusk = unit(dusk + (calm < STAY / hasten && fired && hasten < 5 ? dt / COME : (-dt / LEAVE) * hasten));
+    calm = rockets.length || (show.on && !show.over) || later.length ? 0 : calm + dt; dusk = unit(dusk + (hasten < 5 && (fired || shows) && calm < STAY[seat > 0 ? 1 : 0] ? dt / COME : (-dt / LEAVE) * hasten));
+  }
+  function begin() { if (show.start(stage)) { shows++; peace = 0; calm = 0; } }
+  /** Fireworks that nobody has to light: as soon as the reader has looked at the island for a while, or walked about on it. `free`: the island hangs there, nothing else goes on. */
+  function alone(dt, w, free) {
+    const now = w.on ? 1 : free ? 0 : -1; if (now < 0) { gone += dt; if (gone > 0.25) { seat = -1; peace = 0; hasten = 7; } return; } hasten = 1; gone = 0; if (seat < 0) peace = shows ? AGAIN[now] - THEN[now] : AGAIN[now] - SOON[now]; else if (seat !== now && !shows) peace = AGAIN[now] - SOON[now]; seat = now;      // coming from elsewhere one does not wait as long as after a show
+    if (show.on || rockets.length) { peace = 0; return; } const inside = w.on && (w.foot.k < 0.97 || w.house || w.state === 'scope'); if (!inside) peace += dt; if (peace > AGAIN[now] && blaze.ready) begin();
   }
   const path = (r, u) => { const e = 1 - (1 - u) ** 1.7; return [lerp(r.from[0], r.to[0], u ** 1.25) + Math.sin(u * 9) * 0.12, lerp(r.from[1] + 0.3, r.to[1], e), lerp(r.from[2], r.to[2], u ** 1.25) + Math.cos(u * 8) * 0.12]; };
 
@@ -178,47 +165,35 @@ export function createSpells() {
   const drifting = () => (puffs ??= Array.from({ length: 26 }, (_, i) => { const low = i % 5 < 3; return { p: [0, 0, 0], far: 0, a: i * 2.39996 + any(-0.3, 0.3), d: low ? any(66, 110) : any(62, 104), y: low ? any(-21, -9) : any(12, 46), r: low ? any(11, 21) : any(8, 15), s: (i + 1) / 64, v: any(0.003, 0.008) }; }));
 
   return {
-    out, get news() { const n = news; news = []; return n; }, /** Whether anything goes on that has to be seen, even if nobody is on foot. */ get busy() { return dusk > 0 || rockets.length > 0; }, get dusk() { return dusk; }, /** Where the small golden star is, as long as it shows the way. */ get star() { return guide.at && guide.k > 0.4 ? guide.at : null; }, /** Whether the broom has been found. */ get found() { return taken; }, /** The clouds one can fly through. */ get clouds() { return puffs; },
+    out, get news() { const n = news; news = []; return n; }, /** Whether anything goes on that has to be seen, even if nobody is on foot. */ get busy() { return dusk > 0 || rockets.length > 0 || show.on; }, /** The fireworks. */ get show() { return show; }, begin, /** Seconds until the next fireworks, if nothing comes between. */ get wait() { return seat < 0 || show.on ? Infinity : AGAIN[seat] - peace; }, /** The page with the island is not to be seen any more. */ forget() { show.stop(); rockets.length = later.length = dust.length = stars.length = 0; dusk = wide = peace = 0; calm = 99; seat = -1; gone = 9; }, /** 0…1: how much of the sky they need. */ get wide() { return wide; }, get dusk() { return dusk; }, /** Where the small golden star is, as long as it shows the way. */ get star() { return guide.at && guide.k > 0.4 ? guide.at : null; }, /** Whether the broom has been found. */ get found() { return taken; }, /** The clouds one can fly through. */ get clouds() { return puffs; },
     /** Something of ours among the things that can be touched. */ know(g) { if (g.kind === 'chain') { chains.push(g); return; } const p = [0, 1, 2].map(i => (g.a[i] + g.b[i]) / 2); if (g.kind === 'broom') place = p; if (g.magic) puss = g.at; if (g.kind === 'rockets') box = [...g.at]; if (g.kind === 'gong') { peal.at = [...g.at]; out.gong = [...g.at, 1, 0, 1, 0, 0, 1, 1, 1, 0]; } },
     /** She gives the great bell a push. */ ring() { rung = true; peal.v += peal.now * peal.v < 0 || Math.abs(peal.now) < 0.1 ? (peal.v < 0 ? -2.3 : 2.3) : Math.sign(peal.v || 1) * 1.2; },
     /** She has found the broom. */ take() { taken = true; if (place) shower(place, 60, { v: 2.6, r: 0.06, long: 1.5 }); held = 0; },
-    /** She puts a match to the next rocket; after the last one in the box all roofs join in. */
-    light(foot) {
-      if (!box || rockets.some(r => r.t < 0 && r.own)) return false; const kind = SHOW[fired % SHOW.length], from = [box[0], box[1], box[2]]; launch(from, aim(foot, from), kind, { size: 1 }); rockets.at(-1).own = true; fired++; calm = 0;
-      if (fired % SHOW.length === 0) { const roofs = [from, [-31.2, 17.2, -23.9], [24.3, 21, -27.8], [-29.2, 17, -35.5], [26.6, 13, 35.3], from]; ['peony', 'ring', 'willow', 'aster', 'star', 'peony', 'heart', 'palm', 'aster', 'cat', 'willow', 'ring', 'peony', 'aster', 'willow', 'hat'].forEach((k, i, l) => later.push({ t: 2.6 + i * 0.62 + (i === l.length - 1 ? 1.4 : 0), f: () => { const r = roofs[i % roofs.length]; launch(r, i === l.length - 1 ? aim({ ...foot, eye: [foot.eye[0], foot.eye[1] + 4, foot.eye[2]] }, from) : aim(foot, r), k, { fuse: 0, size: i === l.length - 1 ? 1.45 : any(0.85, 1.15) }); } })); }
-      return true;
-    },
-    /** `w`: the walker. */
-    step(dt, w, late = false) {
-      if (news.length > 40) news = []; hasten = late || w.state === 'up' || !w.on ? 7 : 1; clock += dt; const { foot } = w, on = w.on && foot.k > 0.97; lead(dt, w); sky(dt, w); const fly = w.flying; high += ((fly || (on && w.aloft && foot.eye[1] < -3) || (on && foot.eye[1] > 26) ? 1 : 0) - high) * (1 - Math.exp(-dt * 1.3));
+    /** She puts a match to the next rocket. When it has burst, all roofs join in. */
+    light(foot) { if (!box || rockets.some(r => r.t < 0)) return false; const from = [...box]; launch(from, aim(foot, from), SHOW[fired % SHOW.length]); fired++; calm = 0; return true; },
+    /** `w`: the walker. `free`: the island hangs there and nothing else goes on. `look`: how the sky is seen, see show.js. */
+    step(dt, w, free = false, look = null) {
+      if (news.length > 60) news = []; clock += dt; const { foot } = w, on = w.on && foot.k > 0.97; stage = look ?? stage; if (stage) { alone(dt, w, free); show.step(dt, stage, seat < 0); } lead(dt, w); sky(dt, w); wide += ((show.on && !show.over && seat === 0 ? 1 : 0) - wide) * (1 - Math.exp(-dt * (seat < 0 ? 6 : 1.1))); const fly = w.flying; high += ((fly || (on && w.aloft && foot.eye[1] < -3) || (on && foot.eye[1] > 26) ? 1 : 0) - high) * (1 - Math.exp(-dt * 1.3));
       /* the broom: at its place, or under her */
       for (const e in out) out[e] = []; if (peal.at) out.gong.push(...peal.at, 1, 0, 1, 0, peal.now, 1, 1, 1, 0); held = unit(held + (fly ? dt / 0.3 : -dt / 0.25));
       if (puss && !taken) { const dx = foot.eye[0] - puss[0], dz = foot.eye[2] - puss[2], want = on && Math.hypot(dx, dz) < 9 ? Math.atan2(-dz, dx) : 1.2, d = near(want - gaze), go = Math.max(-1, Math.min(1, d * 1.6)); gaze += go * dt * 2.6; out.cat0.push(puss[0], puss[1] + 0.022 * Math.min(1, Math.abs(go) * 1.4) * Math.abs(Math.sin(clock * 10)), puss[2], 1, Math.cos(gaze), Math.sin(gaze), 0, 0.012 * Math.sin(clock * 1.7), 1, 1, 1, 0); } if (place && !taken) { const y = place[1] + 0.055 * Math.sin(clock * 1.35), a = Math.PI / 2 + 0.10 * Math.sin(clock * 0.43); out.broom.push(place[0], y, place[2], 1, Math.cos(a), Math.sin(a), 0, 0.05 + 0.05 * Math.sin(clock * 0.9), 1, 1, 1, 0); if ((glint += dt * 9) > 1) { glint--; const q = HANDLE(roll()), c = Math.cos(a), s = Math.sin(a); bit([place[0] + q[0] * c + any(-0.12, 0.12), y + q[1] + any(-0.1, 0.12), place[2] - q[0] * s + any(-0.12, 0.12)], [any(-0.05, 0.05), any(0.02, 0.22), any(-0.05, 0.05)], any(0.7, 1.5), any(0.012, 0.03), GOLD, { star: 0.85 }); } }
       const turn = dt > 0 ? near(foot.yaw - was) / dt : 0; was = foot.yaw; lag += (Math.max(-1, Math.min(1, turn * 0.35)) - lag) * (1 - Math.exp(-dt * 7)); swing += dt;
       if (held > 0 && on) { const { yaw, pitch, roll: tip = 0, eye } = foot, C = Math.cos(pitch), P = Math.sin(pitch), c = Math.cos(yaw), s = Math.sin(yaw), f = [c * C, P, -s * C], r0 = [s, 0, c], u0 = [-c * P, C, s * P], T = Math.cos(tip), N = Math.sin(tip), r = r0.map((v, i) => v * T - u0[i] * N), u = u0.map((v, i) => v * T + r0[i] * N), h = fly?.hurry ?? 0, size = foot.size ?? 1, up = (-0.60 - 0.40 * (1 - smooth(held)) + 0.010 * Math.sin(swing * 1.9) + 0.004 * h * Math.sin(swing * 31)) * size, a = 0.20 * size, b = -lag * 0.05 * size, e = yaw - lag * 0.10, lean = pitch * 0.94 + 0.05, at = eye.map((v, i) => v + f[i] * a + r[i] * b + u[i] * up), q = HANDLE(PERCH), g = e - lag * 0.10; out.broom.push(...at, size, Math.cos(e), Math.sin(e), 0, lean, 1, 1, 1, 0); if (taken) out.cat1.push(...spot_(at, e, lean, [q[0], q[1] + 0.014 + 0.004 * Math.sin(swing * 3.1), q[2]].map(v => v * size)), 0.53 * size, Math.cos(g), Math.sin(g), 0, lean * 0.75 + 0.02 * Math.sin(swing * 1.3), 1, 1, 1, 0); }
       /* the next rocket stands beside the box, and those on their way up */
-      if (box && !rockets.some(r => r.own && r.t < 0)) out.rocket.push(...box, 1, 1, 0, 0, 0, ...COATS[fired % COATS.length], 0); for (const r of rockets) { const p = r.t < 0 ? r.from : r.now ?? r.from; out.rocket.push(...p, 1, 1, 0, 0, r.t < 0 ? 0 : r.lean, ...r.coat, 0); }
+      if (box && !rockets.some(r => r.t < 0)) out.rocket.push(...box, 1, 1, 0, 0, 0, ...COATS[fired % COATS.length], 0); for (const r of rockets) { const p = r.t < 0 ? r.from : r.now ?? r.from; out.rocket.push(...p, 1, 1, 0, 0, r.t < 0 ? 0 : r.lean, ...r.coat, 0); }
       if (on && w.house?.things && (shine -= dt) < 0) { shine = 0.11; for (const g of w.house.things) if (g.kind === 'potion' && away(g.at, foot.eye) < 7) bit([g.at[0] + any(-0.05, 0.05), g.at[1] + any(0.02, 0.20), g.at[2] + any(-0.05, 0.05)], [any(-0.02, 0.02), any(0.03, 0.14), any(-0.02, 0.02)], any(0.6, 1.2), any(0.007, 0.016), roll() < 0.4 ? GOLD : [1, 0.52, 0.80], { star: 0.85 }); }
       fog = 0; if (high > 0.3 && puffs) for (const q of puffs) fog = Math.max(fog, smooth((q.r * 0.92 - away(q.p, foot.eye)) / (q.r * 0.6))); if (fog > 0) foot.veil = Math.max(foot.veil ?? 0, fog * 0.66 * high);
       for (let i = dust.length - 1; i >= 0; i--) { const d = dust[i]; d.t += dt; if (d.t > d.long) { dust[i] = dust.at(-1); dust.pop(); continue; } const q = Math.exp(-d.drag * dt); d.v[0] *= q; d.v[1] = d.v[1] * q - d.fall * dt; d.v[2] *= q; for (let e = 0; e < 3; e++) d.p[e] += d.v[e] * dt; }
     },
     /** The hour it is here, on a day whose hour is `h`. */
     hour(h) { return dusk > 0 && h < NIGHT ? lerp(h, NIGHT, smooth(dusk)) : h; },
-    /** What the bursts throw onto everything: { c: colour, p: where from }, or null. */
-    get flash() { let c = [0, 0, 0], p = [0, 0, 0], s = 0; for (const b of bursts) { const k = Math.exp(-b.t * 2.4) * unit(b.t * 14) * b.size; if (k < 0.01) continue; s += k; for (let i = 0; i < 3; i++) { c[i] += b.a[i] * k; p[i] += b.p[i] * k; } } return s > 0.01 ? { c, p: p.map(v => v / s) } : null; },
-    /** `dot(kind, x, y, z, r, red, green, blue, alpha)`: a patch that looks at the camera; `comet(x, y, z, X, Y, Z, w, red, green, blue, alpha)`: a trail of light, brightest at the second place; `cloud(p, r, which, alpha)`. `night`: how dark it is, 0…1. */
-    draw({ dot, comet, cloud, eye, night, foot }) {
-      const seen = 0.62 + 0.38 * night, [ex, ey, ez] = eye;
+    /** What the fireworks throw onto everything: { c: colour, p: where from }, or null. */ get flash() { return show.flash; },
+    /** `dot(kind, x, y, z, r, red, green, blue, alpha)`: a patch that looks at the camera; `comet(x, y, z, X, Y, Z, w, red, green, blue, alpha)`: a trail of light, brightest at the second place; `cloud(p, r, which, alpha)`; `wing(p, out, head, colour, alpha)`: the wing of a butterfly. `night`: how dark it is, 0…1. */
+    draw({ dot, comet, cloud, wing, eye, night, foot }) {
+      const [ex, ey, ez] = eye;
       if (high > 0.01 && foot) { const l = drifting(); for (const q of l) { const a = q.a + clock * q.v; q.p[0] = Math.cos(a) * q.d; q.p[1] = q.y + Math.sin(clock * 0.1 + q.s * 20) * 0.8; q.p[2] = Math.sin(a) * q.d; q.far = away(q.p, eye); } l.sort((a, b) => b.far - a.far); for (const q of l) cloud(q.p, q.r, q.s, high * smooth((q.far - q.r * 0.25) / (q.r * 0.9))); }
-      for (const b of bursts) {
-        const { t, long, bits, n, k, p, a, b: c, size } = b, big = away(p, eye) / 32, wide = 0.55 + 0.45 * big, early = Math.exp(-t * 4.2);
-        if (t < 1.1) { dot(6, p[0], p[1], p[2], 21 * size * (0.5 + 0.5 * unit(t * 8)), a[0], a[1], a[2], 0.62 * early * unit(t * 30)); if (t < 0.4) dot(6, p[0], p[1], p[2], 5 * size, 1, 0.97, 0.88, Math.exp(-t * 9)); }
-        const e1 = 1 - Math.exp(-k * t), g1 = (b.fall / k) * (t - e1 / k); for (let i = 0; i < n; i++) {
-          const m = i * 5, w = bits[m + 3], own = long * (0.70 + 0.30 * w), u = t / own; if (u >= 1) continue; const back = Math.max(0, t - Math.min(t, b.tail * (0.8 + 0.4 * w)) * (1 - 0.25 * u)), e0 = 1 - Math.exp(-k * back), g0 = (b.fall / k) * (back - e0 / k), x = bits[m], y = bits[m + 1], z = bits[m + 2], X = p[0] + x * e1, Y = p[1] + y * e1 - g1, Z = p[2] + z * e1;
-          const first = bits[m + 4] ? c : a, then = bits[m + 4] ? a : c, white = 1 - unit(t * 3), late = smooth((u - 0.42) / 0.5) * 0.8, R = lerp(lerp(first[0], then[0], late), 1, white), G = lerp(lerp(first[1], then[1], late), 1, white), B = lerp(lerp(first[2], then[2], late), 0.92, white), blink = u > 0.55 ? (Math.sin(clock * 30 + w * 60) > -0.1 ? 1 : 0.25) : 1, fade = (1 - u * u * u) * blink;
-          comet(p[0] + x * e0, p[1] + y * e0 - g0, p[2] + z * e0, X, Y, Z, b.w * size * wide * (1 - 0.45 * u), R, G, B, fade * seen); if (w < b.sparkle) dot(8, X, Y, Z, (0.24 + 0.22 * w) * size * wide * b.bold, lerp(R, 1, 0.5), lerp(G, 1, 0.5), lerp(B, 1, 0.5), fade * unit(u * 4)); if (i % 3 === 0) dot(6, X, Y, Z, 1.5 * size * wide * b.bold, R, G, B, 0.34 * fade * b.bold);
-        }
-        if (b.crackle && t > 1.2 && t < 2.1) for (let i = 0; i < n; i += 2) { const m = i * 5, q = t - 1.2 - bits[m + 3] * 0.7; if (q > 0 && q < 0.12) dot(6, p[0] + bits[m] * e1, p[1] + bits[m + 1] * e1 - g1, p[2] + bits[m + 2] * e1, 1.5 * size, 1, 0.94, 0.78, 0.95); }
+      for (const m of show.flock) if (m.t > 0) {                                                    // butterflies: two wings that fold up over the body
+        const f = Math.sin(clock * m.f + m.ph), a = 0.25 + 0.62 * f, c = Math.cos(m.yaw), s_ = Math.sin(m.yaw), k = m.size * m.small * unit(m.t * 2.5) * show.gain, al = 0.95 * smooth((Math.hypot(m.p[0] - ex, m.p[1] - ey, m.p[2] - ez) - 0.7) / 1.1) * unit(m.t * 3) * unit((m.long - m.t) / 1.3) * show.gain, tilt = 0.35, h = [c * Math.cos(tilt) * k * 0.95, Math.sin(tilt) * k * 0.95, -s_ * Math.cos(tilt) * k * 0.95]; for (const q of [-1, 1]) wing(m.p, [q * s_ * Math.cos(a) * k * 1.5, Math.sin(a) * k * 1.5, q * c * Math.cos(a) * k * 1.5], h, m.c, al); dot(6, m.p[0], m.p[1], m.p[2], 2.1 * k, m.c[0], m.c[1], m.c[2], 0.30 * al);
       }
       for (const r of rockets) if (r.now) { const [x, y, z] = r.now; dot(6, x, y, z, 1.6, 1, 0.80, 0.42, 0.8); dot(6, x, y, z, 0.45, 1, 1, 0.9, 1); }
       for (const d of stars) { const u = d.t / d.long, a = unit(u * 6) * (1 - u) ** 0.7, l = 0.26 * unit(d.t * 5), [x, y, z] = d.p; comet(x - d.v[0] * l, y - d.v[1] * l, z - d.v[2] * l, x, y, z, 0.42, 0.86, 0.93, 1, a); dot(8, x, y, z, 1.5, 1, 1, 1, a); }

@@ -4,12 +4,14 @@ const pitch = n => 440 * 2 ** ((n - 69) / 12), clamp = (v, a, b) => Math.min(b, 
 /** J. S. Bach, Prelude in C: a bar every time somebody touches a piano. */
 const PRELUDE = [[60, 64, 67, 72, 76], [60, 62, 69, 74, 77], [59, 62, 67, 74, 77], [60, 64, 67, 72, 76], [60, 64, 69, 76, 81], [60, 62, 66, 69, 74], [59, 62, 67, 74, 79], [59, 60, 64, 67, 72], [57, 60, 64, 67, 72], [50, 57, 62, 66, 72], [55, 59, 62, 67, 71]];
 /** Fireworks are heard from afar: the distance at which something is half as loud, compared with what one touches. */
-const FAR = { gong: 15, boom: 13, crackle: 11, whistle: 6, fuse: 1.6, ting: 2.6, found: 2, mount: 2 };
+const FAR = { gong: 15, boom: 13, crackle: 11, whistle: 6, rise: 9, spell: 16, swell: 22, draw: 16, turn: 15, cry: 18, flap: 12, moths: 15, shimmer: 24, fuse: 1.6, ting: 2.6, found: 2, mount: 2 };
+/** How many of them at most are heard within a second. */
+const CROWD = { boom: 5, crackle: 2, rise: 3 };
 /** Erik Satie, the first Gymnopédie, for the gramophones: melody [beat, note, beats], over a bass and a chord in every bar. */
 const WALTZ = { beat: 0.80, long: 36, song: [[13, 78, 1], [14, 81, 1], [15, 79, 1], [16, 78, 1], [17, 73, 1], [18, 71, 1], [19, 73, 1], [20, 74, 1], [21, 69, 3], [24, 66, 8]], low: [[43, 59, 62, 66], [38, 57, 61, 66]] };
 
 export function createSounds() {
-  let ctx = null, all = null, hall = null, ear = null, called = false; const loops = new Map();
+  let ctx = null, all = null, hall = null, ear = null, called = false; const loops = new Map(), heard = {};
   const build = () => {
     const Context = window.AudioContext ?? window.webkitAudioContext; if (ctx || !Context) return; try { ctx = new Context(); } catch { return; }
     const press = ctx.createDynamicsCompressor(), much = ctx.createGain(); all = ctx.createGain(); all.gain.value = 0.32; all.connect(press).connect(ctx.destination); hall = ctx.createConvolver(); much.gain.value = 0.22; hall.connect(much).connect(all);
@@ -85,6 +87,16 @@ export function createSounds() {
     fuse: (o, t) => { hiss(o, t, { f: 5200, q: 0.8, long: 0.86, much: 0.09, rise: 0.05 }); for (let i = 0; i < 12; i++) hiss(o, t + Math.random() * 0.85, { f: 2600 + Math.random() * 2600, q: 4, long: 0.014, much: 0.12 }); },
     whistle: (o, t) => { tone(o, 620, t, { much: 0.075, long: 1.3, rise: 0.06, bend: 3.1, shake: 21 }); hiss(o, t, { f: 1500, q: 0.8, long: 1.15, much: 0.20, rise: 0.02, bend: 1.9 }); hiss(o, t, { f: 300, q: 0.8, long: 0.25, much: 0.30, type: 'lowpass' }); },
     boom: (o, t, { big = 1 }) => { big *= 1.6; hiss(o, t, { f: 1100, q: 0.5, long: 0.09, much: 0.34 }); tone(o, 74, t, { much: 0.62 * big, long: 0.42, bend: 0.46, rise: 0.003 }); hiss(o, t, { f: 170, q: 0.7, long: 0.85, much: 1.1 * big, type: 'lowpass', bend: 0.6 }); hiss(o, t + 0.12, { f: 330, q: 0.5, long: 1.9, much: 0.16 * big, type: 'lowpass', rise: 0.12, bend: 0.4 }); },
+    /* the great fireworks: a light goes up, a circle opens, the ground hums, time is drawn back, a picture turns into another one, the bird of fire, its wings, butterflies, gold that rains down */
+    rise: (o, t) => { const k = 0.88 + 0.3 * Math.random(); tone(o, 480 * k, t, { much: 0.055, long: 1.15, rise: 0.10, bend: 2.5, shake: 9 }); tone(o, 960 * k, t, { much: 0.018, long: 1.1, rise: 0.16, bend: 2.5, shake: 13 }); hiss(o, t, { f: 900, q: 0.8, long: 1.05, much: 0.15, rise: 0.05, bend: 2.4 }); },
+    spell: (o, t, { n = 0 }) => { const k = [69, 72, 76, 79, 81, 84, 88][n % 7]; bell(o, pitch(k), t, 0.13, 2.2); bell(o, pitch(k + 12), t + 0.09, 0.05, 1.6); tone(o, pitch(k - 12), t, { much: 0.06, long: 1.4, rise: 0.10, shake: 4 }); },
+    swell: (o, t) => { for (const [k, m] of [[45, 0.16], [52, 0.12], [57, 0.10], [61, 0.06], [64, 0.05], [69, 0.035]]) tone(o, pitch(k), t, { much: m, long: 1.9, rise: 1.1, shake: 3.5 }); hiss(o, t, { f: 500, q: 0.6, long: 0.9, much: 0.10, rise: 1.2, bend: 5 }); [81, 84, 88, 93, 96].forEach((k, i) => bell(o, pitch(k), t + 0.9 + i * 0.07, 0.035, 1.3)); },
+    draw: (o, t) => { hiss(o, t, { f: 3600, q: 0.8, long: 0.05, much: 0.34, rise: 0.56, bend: 0.16 }); tone(o, 1400, t, { much: 0.09, long: 0.05, rise: 0.56, bend: 0.22, shake: 14 }); [96, 91, 88, 84, 79, 76, 72, 67].forEach((k, i) => tone(o, pitch(k), t + i * 0.066, { much: 0.030, long: 0.10, rise: 0.05 })); },
+    turn: (o, t) => { [79, 84, 86, 91, 93, 96, 98].forEach((k, i) => bell(o, pitch(k), t + i * 0.055, 0.045, 1.0)); hiss(o, t, { f: 1800, q: 1, long: 0.5, much: 0.05, rise: 0.12, bend: 2 }); },
+    cry: (o, t) => { for (const [d, a, b, l, m] of [[0, 932, 1.52, 0.34, 0.11], [0.42, 1397, 0.86, 0.26, 0.10], [0.74, 1245, 1.40, 0.90, 0.13]]) { tone(o, a, t + d, { much: m, long: l, rise: 0.05, bend: b, shake: 7 }); tone(o, a * 2, t + d, { much: m * 0.32, long: l * 0.8, rise: 0.05, bend: b, shake: 7 }); tone(o, a * 3.01, t + d, { much: m * 0.10, long: l * 0.6, rise: 0.05, bend: b }); } hiss(o, t, { f: 380, q: 0.6, long: 1.4, much: 0.26, rise: 0.25, bend: 2.6 }); [64, 69, 73, 76, 81].forEach((k, i) => tone(o, pitch(k), t + 0.1 * i, { much: 0.05, long: 2.2, rise: 0.3, shake: 5 })); },
+    flap: (o, t) => { hiss(o, t, { f: 210, q: 0.8, long: 0.34, much: 0.42, rise: 0.12, type: 'lowpass', bend: 0.7 }); hiss(o, t + 0.05, { f: 700, q: 0.8, long: 0.26, much: 0.07, rise: 0.10, bend: 0.6 }); },
+    moths: (o, t) => { for (let i = 0; i < 22; i++) tone(o, pitch([84, 86, 88, 91, 93, 96, 98, 100][Math.floor(Math.random() * 8)]), t + Math.random() ** 1.4 * 2.2, { much: 0.026, long: 0.5, rise: 0.004 }); hiss(o, t, { f: 2600, q: 0.9, long: 0.9, much: 0.05, rise: 0.2, bend: 1.5 }); },
+    shimmer: (o, t) => { for (let i = 0; i < 40; i++) tone(o, pitch([81, 84, 86, 88, 91, 93, 96, 98, 100, 103][Math.floor(Math.random() * 10)]), t + Math.random() * 3.6, { much: 0.016 + 0.018 * Math.random(), long: 0.7, rise: 0.004 }); [57, 64, 69, 73].forEach((k, i) => tone(o, pitch(k), t + i * 0.12, { much: 0.05, long: 3.2, rise: 0.8, shake: 4 })); },
     crackle: (o, t) => { for (let i = 0; i < 30; i++) hiss(o, t + Math.random() ** 1.3 * 0.95, { f: 2200 + Math.random() * 3200, q: 2.5, long: 0.018, much: 0.18 + 0.32 * Math.random() }); },
   };
   /** Things that go on until somebody touches them again: each gives the seconds until its next piece. */
@@ -104,6 +116,7 @@ export function createSounds() {
     /** Something has happened: { what, p, … }; `foot`: whose ears. */
     play(n, foot) {
       if (!ctx || ctx.state !== 'running') return; ear = foot; if (GOING[n.what]) { if (n.on && !loops.has(n.g)) loops.set(n.g, { what: n.what, way: from(n.p), next: ctx.currentTime + 0.15, i: 0 }); else if (!n.on && loops.has(n.g)) { loops.get(n.g).way.in.disconnect(); loops.delete(n.g); } if (n.what === 'music') NOTES.click(from(n.p).in, ctx.currentTime); return; }
+      if (CROWD[n.what]) { const t = ctx.currentTime, l = (heard[n.what] ??= []); while (l.length && l[0] < t - 1) l.shift(); if (l.length >= CROWD[n.what]) return; l.push(t); }
       const f = NOTES[n.what]; if (f) f(from(n.p, FAR[n.what]).in, ctx.currentTime + 0.01, n);
     },
     /** Once per picture: what is still playing, and from where it is heard now. */

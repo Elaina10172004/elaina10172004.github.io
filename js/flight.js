@@ -20,7 +20,7 @@ const under = p => { const [x, y] = turn(NIB[0] * p.flip, NIB[1], p.a); return {
 const above = (x, y, s, a, flip) => { const [dx, dy] = turn(NIB[0] * flip, NIB[1], a); return { x: x - dx * s, y: y - dy * s, s, a, flip }; };
 
 export function createFlight(cast, { dust, still = false }) {
-  let W = 1, H = 1, floor = 1e9, said = 0, side = 20, tall = false, unitS = 0.4, clock = 0, lang = 'zh', words = [], line = null, rest = null, small = 0.25;
+  let W = 1, H = 1, floor = 1e9, said = 0, side = 20, crest = 0, tall = false, unitS = 0.4, clock = 0, lang = 'zh', words = [], line = null, rest = null, small = 0.25;
   let intro = -1, ink = -1e4, me = { x: -400, y: 200, vx: 0, vy: 0, s: 0.25, a: -0.3, flip: 1 }, broom = { x: -900, y: 0, s: 0.2, a: 0, flip: 1, bend: 0 }, from = null, was = '', spark = 0, last = 0, wet = [0.2, 0.2, 0.5, 0], lately = { x: 0, y: 0 }, rested = 0;      // rested: seconds since the name has been written
   const trail = Array.from({ length: 6 }, () => ({ x: 0, y: 0, w: 0 })), wakes = new Float32Array(24); let dropped = 0;
 
@@ -28,10 +28,10 @@ export function createFlight(cast, { dust, still = false }) {
   function lay() {
     tall = H > W; words = [];
     if (!tall) {
-      const s = Math.min(Math.min(W * 0.575, H * 1.02) / 1536, Math.max(0.12, (floor - 22 - H * 0.115) / 900)), x = side - 20 * s, y = H * 0.115 - 20 * s, r = s * 0.76; words.push({ name: 'han', x, y, s }); words.push({ name: 'round', x: x + 190 * s, y: y + 612 * s, s: r });
+      const s = Math.min(Math.min(W * 0.575, H * 1.02) / 1536, Math.max(0.12, (floor - 22 - H * 0.115 - crest) / 900)), x = side - 20 * s, y = H * 0.115 + crest - 20 * s, r = s * 0.76; words.push({ name: 'han', x, y, s }); words.push({ name: 'round', x: x + 190 * s, y: y + 612 * s, s: r });
       unitS = Math.min(0.42 * Math.min(W / 1600, H / 900), (W - x - 1540 * s) / 1180); rest = { x: Math.max(W * 0.795, x + 1540 * s + 640 * unitS), y: H * 0.44, s: unitS, a: 0.03, flip: -1 }; rest.x = Math.min(rest.x, W - 800 * unitS);
     } else {                                                                                  // upright: the name across the top, she below it
-      const top = Math.max(46, H * 0.062), s = Math.max(0.06, Math.min((W - side * 2) / 1500, ((floor - top) * 0.62) / 940)), x = side - 20 * s, y = top - 20 * s, r = s * 0.7; words.push({ name: 'han', x, y, s }); words.push({ name: 'round', x: x + 70 * s, y: y + 612 * s, s: r });
+      const top = Math.max(46, H * 0.062) + crest, s = Math.max(0.06, Math.min((W - side * 2) / 1500, ((floor - top) * 0.62) / 940)), x = side - 20 * s, y = top - 20 * s, r = s * 0.7; words.push({ name: 'han', x, y, s }); words.push({ name: 'round', x: x + 70 * s, y: y + 612 * s, s: r });
       const low = y + 612 * s + 440 * r; unitS = Math.min(0.42, (W * 0.80) / 1330, (floor - low) / 1050); rest = { x: W - side * 0.4 - 760 * unitS, y: (low + floor) / 2 + 130 * unitS, s: unitS, a: 0.03, flip: -1 };
     }
     // she reaches 690 units up, 430 down, 700 to the left and sways by 38: the words, which end at `said`, stay free
@@ -74,8 +74,8 @@ export function createFlight(cast, { dust, still = false }) {
     /** Bottom of the lettering, in pixels. */
     get bottom() { const w = words.at(-1); return w.y + 430 * w.s; },
     set lang(l) { lang = l; },
-    /** `low`: where the words under the name begin, `edge`: their distance from the left. */
-    resize(w, h, low = floor, edge = side, right = said) { if (w === W && h === H && Math.abs(low - floor) < 2 && Math.abs(right - said) < 2 && edge === side) return; W = w; H = h; floor = low; side = edge; said = right; cast.resize(w, h); lay(); if (intro < 0) Object.assign(me, rest, { vx: 0, vy: 0 }); },
+    /** `low`: where the words under the name begin, `edge`: their distance from the left; `brow`: how much of the top belongs to the phone. */
+    resize(w, h, low = floor, edge = side, right = said, brow = crest) { if (w === W && h === H && Math.abs(low - floor) < 2 && Math.abs(right - said) < 2 && edge === side && brow === crest) return; W = w; H = h; floor = low; side = edge; said = right; crest = brow; cast.resize(w, h); lay(); if (intro < 0) Object.assign(me, rest, { vx: 0, vy: 0 }); },
     /** Write the name, or have it stand there already. */
     begin(skip) { if (skip || still) { intro = -2; ink = 1e5; rested = 9; Object.assign(me, rest, { vx: 0, vy: 0, side: rest.flip }); } else { intro = 0; ink = -1e4; me.a = -0.3; } },
     finish() { if (intro >= 0) { intro = -2; } },
