@@ -1,60 +1,133 @@
-// How she takes the wheel. The doll was modelled the way the painting shows her: on the back of her car, a map in one hand and the
-// other at her hat. The same doll can drive: every point of it knows a second place, and between the two she folds the map, leaps
-// over the front seat, still holding her hat, and lays her hands on the wheel, where they stay and turn with it.
-//
-// The pieces of the model are known by their place in the file, which never changes: [first point, how many].
-const MAP = [7529, 288], SKIRT = [1225, 566], FRILL = [1791, 880], CLOAK = [2951, 1586], LEFT = { sleeve: [5046, 640], hem: [5686, 100], fore: [5786, 145], hand: [5931, 332] }, RIGHT = { sleeve: [6263, 640], hem: [6903, 100], fore: [7003, 167], hand: [7170, 359] };
-const LEGS = [{ z: 0.068, leg: [7817, 274], boot: [8091, 825] }, { z: -0.069, leg: [8916, 276], boot: [9192, 857] }], ARMS = 5046, LAST = 7529, ROUND = 20, RINGS = 15, SIDES = 2 * ROUND * RINGS;      // a sleeve: twenty strips outside, twenty inside, fifteen points from the shoulder to the hem, and the hem itself
-/** Seen through her own eyes the sleeves come from further back and from below. */ const BACK = [-0.30, -0.25, 0.09];
-/** From where she was modelled to where she drives, and the wheel in her hands, seen from there. */
-export const MOVE = [0.95, -0.41, -0.30], WHEEL = { at: [0.285, 0.845, -0.300], axis: [-0.869, 0.494, 0], r: 0.168 };
-const AT = WHEEL.at.map((v, i) => v - MOVE[i]), [AX, AY] = WHEEL.axis, UP = [AY, -AX, 0], HOLD = 0.31, HOLDS = [WHEEL.r * Math.sin(HOLD) * UP[0] + AX * 0.012, WHEEL.r * Math.sin(HOLD) * UP[1] + AY * 0.012, WHEEL.r * Math.cos(HOLD)];
-const unit = v => Math.min(1, Math.max(0, v)), soft = v => { const u = unit(v); return u * u * (3 - 2 * u); }, over = (a, b, v) => soft((v - a) / (b - a)), sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], size = v => Math.hypot(v[0], v[1], v[2]), norm = v => { const l = size(v) || 1; return v.map(x => x / l); };
-/** The shortest turn that brings `a` onto `b`. */
-const turning = (a, b) => { const k = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], f = 1 / (1 + c); return v => { const d = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) * f; return [v[0] * c + k[1] * v[2] - k[2] * v[1] + k[0] * d, v[1] * c + k[2] * v[0] - k[0] * v[2] + k[1] * d, v[2] * c + k[0] * v[1] - k[1] * v[0] + k[2] * d]; }; };
+// The paper, clothes and arms move at different times on the way to the wheel.
+// Both poses and the influence of the wheel are baked into the passenger mesh.
+import { trace } from './dolls.js';
 
-/** `body`: the doll without its head, as dolls.js reads it. */
+export const MOVE = [0.95, -0.41, -0.30], WHEEL = { at: [0.285, 0.845, -0.300], axis: [-0.869, 0.494, 0], r: 0.168 };
+const AT = WHEEL.at.map((v, i) => v - MOVE[i]), [AX, AY] = WHEEL.axis;
+const unit = v => Math.min(1, Math.max(0, v));
+const over = (a, b, v) => { const u = unit((v - a) / (b - a)); return u * u * (3 - 2 * u); };
+export const wheelAngle = a => Math.tanh(a / 1.05) * 1.05;
+
 export function createDriver(body) {
-  const { n, pos: P, dir: N } = body, Q = P.slice(), M = new Float32Array(n * 3) /* the place at the wheel and the way its surface looks there */, about = new Float32Array(n * 6) /* what a point swings about, before and after */, kind = new Uint8Array(n) /* 1 the map, 2 legs, 3 cloth, 4 right arm, 5 left arm */, swings = new Uint8Array(n), hold = new Float32Array(n) /* how much it goes with the wheel */, along = new Float32Array(n) /* how far down the arm */;
-  for (let i = 0; i < n * 3; i++) M[i] = N[Math.floor(i / 3) * 4 + (i % 3)];
-  const at = i => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], look = i => [N[i * 4], N[i * 4 + 1], N[i * 4 + 2]], put = (i, p, m) => { for (let j = 0; j < 3; j++) { Q[i * 3 + j] = p[j]; if (m) M[i * 3 + j] = m[j]; } }, each = ([from, many], f) => { for (let i = from; i < from + many; i++) f(i, i - from); }, swing = (i, a, b) => { swings[i] = 1; for (let j = 0; j < 3; j++) { about[i * 6 + j] = a[j]; about[i * 6 + 3 + j] = b[j]; } };
-  /* the map is folded into the hand that holds it */ each(MAP, i => { kind[i] = 1; put(i, [-0.735, 1.31, 0.150]); });
-  /* legs: down from the knee before, forward to the pedals after */
-  const [c, s] = [Math.cos(-0.30), Math.sin(-0.30)], [C, S] = [Math.cos(1.13), Math.sin(1.13)], thigh = (p, z) => { const x = p[0] + 1.03, y = p[1] - 1.07; return [-1.03 + x * c - y * s, 1.07 + x * s + y * c, p[2]]; }, KNEE = [-0.765, 1.075];
-  for (const { z, leg, boot } of LEGS) { const knee = [...KNEE, z], bent = thigh(knee), shin = p => { const x = p[0] - knee[0], y = p[1] - knee[1]; return [bent[0] + x * C - y * S, bent[1] + x * S + y * C, p[2]]; };
-    each(leg, i => { const p = at(i), k = over(1.105, 1.0, p[1]) * over(-0.93, -0.84, p[0]), a = thigh(p), b = shin(p), m = look(i); kind[i] = 2; put(i, a.map((v, j) => v + (b[j] - v) * k), [m[0] * (c + (C - c) * k) - m[1] * (s + (S - s) * k), m[0] * (s + (S - s) * k) + m[1] * (c + (C - c) * k), m[2]]); swing(i, knee, bent); });
-    each(boot, i => { const m = look(i); kind[i] = 2; put(i, shin(at(i)), [m[0] * C - m[1] * S, m[0] * S + m[1] * C, m[2]]); swing(i, knee, bent); }); }
-  /* the skirt goes with the knees, the cloak lies down between her and the seat */
-  for (const part of [SKIRT, FRILL]) each(part, i => { const p = at(i), a = thigh(p), k = over(-1.02, -0.86, p[0]); kind[i] = 3; put(i, p.map((v, j) => v + (a[j] - v) * k)); });
-  each(CLOAK, i => { const p = at(i), wall = -1.155 - 0.21 * (p[1] - 1.01), low = over(1.36, 1.05, p[1]); kind[i] = 3; put(i, [p[0] < wall ? wall + (p[0] - wall) * 0.16 : p[0], p[1] - (p[0] < wall ? 0.012 : 0), p[2] * (1 - 0.30 * low * over(0.15, 0.34, Math.abs(p[2])))]); });
-  /* the right arm reaches a little further; the left one becomes its mirror image */
-  const away = sub([AT[0] + HOLDS[0], AT[1] + HOLDS[1], AT[2] + HOLDS[2]], [-0.752, 1.327, 0.136]), ring = k => (k < SIDES ? k % RINGS : RINGS - 1) / (RINGS - 1), share = t => over(0.05, 0.85, t), moved = (p, k) => p.map((v, j) => v + away[j] * k);
-  each(RIGHT.sleeve, (i, k) => { const t = ring(k); kind[i] = 4; along[i] = t; hold[i] = 0.75 * share(t); put(i, moved(at(i), share(t))); }); each(RIGHT.hem, i => { kind[i] = 4; along[i] = 1; hold[i] = 0.75; put(i, moved(at(i), 1)); }); each(RIGHT.fore, i => { kind[i] = 4; along[i] = 1; hold[i] = 0.7 + 0.3 * over(-0.90, -0.79, P[i * 3]); put(i, moved(at(i), 1)); }); each(RIGHT.hand, i => { kind[i] = 4; along[i] = 1; hold[i] = 1; put(i, moved(at(i), 1)); });
-  const elbow = [-0.982, 1.390, -0.267], bow = [-0.95 + away[0] * 0.5, 1.30, -0.225], twin = k => { const o = v => (5 - v + 2 * ROUND) % ROUND, j = k - SIDES, v = Math.floor(k / RINGS); return RIGHT.sleeve[0] + (j >= 0 ? SIDES + o(j >> 1) * 2 + 1 - (j & 1) : (o(v % ROUND) + (v < ROUND ? 0 : ROUND)) * RINGS + (k % RINGS)); }, turn = turning(norm([0.137, 0.973, -0.185]), norm([0.933, 0.004, 0.360])), wrist = [-0.942, 1.674, -0.321], palm = [-0.752 + away[0], 1.327 + away[1], -0.136 - away[2]], grip = p => { const d = turn(sub(p, wrist)); return d.map((v, j) => v + palm[j]); };
-  each(LEFT.sleeve, (i, k) => { const o = twin(k), t = ring(k); kind[i] = 5; along[i] = t; hold[i] = 0.75 * share(t); put(i, [Q[o * 3], Q[o * 3 + 1], -Q[o * 3 + 2]], [N[o * 4], N[o * 4 + 1], -N[o * 4 + 2]]); swing(i, elbow, bow); });
-  each(LEFT.hem, i => { let near = 0, best = 9; each(LEFT.sleeve, (o, k) => { if (k % RINGS !== RINGS - 1 && k < SIDES) return; const d = size(sub(at(i), at(o))); if (d < best) { best = d; near = o; } }); const d = turn(sub(at(i), at(near))); kind[i] = 5; along[i] = 1; hold[i] = 0.75; put(i, d.map((v, j) => v + Q[near * 3 + j]), turn(look(i))); swing(i, elbow, bow); });
-  each(LEFT.fore, i => { kind[i] = 5; along[i] = 1; hold[i] = 0.7 + 0.3 * over(1.48, 1.62, P[i * 3 + 1]); put(i, grip(at(i)), turn(look(i))); swing(i, elbow, bow); }); each(LEFT.hand, i => { kind[i] = 5; along[i] = 1; hold[i] = 1; put(i, grip(at(i)), turn(look(i))); swing(i, elbow, bow); });
-  const pos = P.slice(), dir = new Int8Array(N), lin = body.lin.slice(), ends = []; for (let e = 0; e < body.edges; e++) for (const o of [0, 3]) { const p = [0, 1, 2].map(j => body.lin[e * 7 + o + j]); let near = 0, best = 9; for (let i = 0; i < n; i++) { const d = Math.abs(P[i * 3] - p[0]) + Math.abs(P[i * 3 + 1] - p[1]) + Math.abs(P[i * 3 + 2] - p[2]); if (d < best) { best = d; near = i; } } ends.push([e * 7 + o, near, p]); }
-  /** What stands at the wheel, turned about its column. */ const about_ = (x, y, z, a, k) => { const c = Math.cos(a), s = Math.sin(a), u = x - AT[0], v = y - AT[1], w = z - AT[2], d = (AX * u + AY * v) * (1 - c), X = u * c + AY * w * s + AX * d, Y = v * c - AX * w * s + AY * d, Z = w * c + (AX * v - AY * u) * s; return [x + (AT[0] + X - x) * k, y + (AT[1] + Y - y) * k, z + (AT[2] + Z - z) * k]; };
-  let was = 0, held = 0;
-  /** Write the points from `from` to `to`: `u` 0 the painted pose … 1 at the wheel, which is turned by `a`. */
-  function write(u, a, out, dirs, from, to, base = from, back = null) {
-    const parts = [0, over(0, 0.30, u), over(0.20, 0.58, u), over(0.30, 0.80, u), over(0.58, 0.88, u), over(0.70, 1, u)];
-    for (let i = from; i < to; i++) { const k = parts[kind[i]], o = (i - base) * 3, q = (i - base) * 4; let x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
-      if (k > 0) { const X = Q[i * 3], Y = Q[i * 3 + 1], Z = Q[i * 3 + 2]; if (k >= 1) { x = X; y = Y; z = Z; } else if (swings[i]) { const j = i * 6, ax = about[j], ay = about[j + 1], az = about[j + 2], bx = about[j + 3], by = about[j + 4], bz = about[j + 5], d0 = Math.hypot(x - ax, y - ay, z - az), d1 = Math.hypot(X - bx, Y - by, Z - bz), dx = (x - ax) * (1 - k) + (X - bx) * k, dy = (y - ay) * (1 - k) + (Y - by) * k, dz = (z - az) * (1 - k) + (Z - bz) * k, l = (d0 + (d1 - d0) * k) / (Math.hypot(dx, dy, dz) || 1); x = ax + (bx - ax) * k + dx * l; y = ay + (by - ay) * k + dy * l; z = az + (bz - az) * k + dz * l; } else { x += (X - x) * k; y += (Y - y) * k; z += (Z - z) * k; }
-        if (back && along[i] < 1) { const w = 1 - share(along[i]), m = z > 0 ? 1 : -1; x += back[0] * w; y += back[1] * w; z += back[2] * w * m; }
-        if (hold[i] && a) [x, y, z] = about_(x, y, z, a, hold[i] * k); }
-      out[o] = x; out[o + 1] = y; out[o + 2] = z; if (dirs) for (let j = 0; j < 3; j++) dirs[q + j] = Math.round(N[i * 4 + j] + (M[i * 3 + j] - N[i * 4 + j]) * k); }
+  const { n, wire, rig, pos: rest, dir: normals } = body;
+  const { target, normal, grip, arm, phase } = rig;
+  const pos = rest.slice(), dir = normals.slice(), lin = body.lin.slice();
+  const turning = [], arms = [];
+  for (let i = 0; i < n; i++) {
+    if (grip[i]) turning.push(i);
+    if (arm[i]) arms.push(i);
   }
-  /** Her hands go along with the wheel as far as arms can; after that it slips through them. */ const slip = a => Math.tanh(a / 1.05) * 1.05;
+
+  // Rotate positions around the column and normals around the same axis.
+  function turn(out, o, x, y, z, k, c, s) {
+    const d = (AX * x + AY * y) * (1 - c);
+    out[o] += (x * (c - 1) + AY * z * s + AX * d) * k;
+    out[o + 1] += (y * (c - 1) - AX * z * s + AY * d) * k;
+    out[o + 2] += (z * (c - 1) + (AX * y - AY * x) * s) * k;
+  }
+  function write(u, angle, subset, positions, dirs, firstPerson = false) {
+    // 0 stationary, 1 map, 2 legs, 3 cloth, 4 right arm, 5 left arm, 6 long hair.
+    // Keep the roots in sync with the head while the ends clear the seat.
+    const h = unit((u - .60) / .40), hair = h * h * h * (h * (6 * h - 15) + 10), ends = over(.36, .68, u);
+    // Ease the pinch off the brim before the head turns, then lower the arm.
+    const release = over(.49, .68, u) * (1 - over(.77, .97, u));
+    // Approach the wheel with open fingers. The paper hand comes in from the side.
+    const palm = rig.palm, reach = palm && u > .6 && u < 1;
+    const left = over(.80, .925, u), right = over(.64, .765, u);
+    const uncurled = [right * (1 - over(.87, .95, u)), left * (1 - over(.945, 1, u))];
+    const outside = .055 * over(.62, .74, u) * (1 - over(.80, .88, u));
+    const dip = reach && u >= .78 ? MOVE[1] - leap(u)[1] : 0;
+    const step = [0, over(0, .30, u), over(.20, .58, u), over(.30, .80, u), over(.58, .88, u), over(.70, 1, u)];
+    const c = Math.cos(angle), s = Math.sin(angle);
+    for (let j = 0, count = subset ? subset.length : n; j < count; j++) {
+      const i = subset ? subset[j] : j, p = i * 3, d = i * 4;
+      const k = phase[i] === 6 ? hair + (ends - hair) * over(1.65, 1.36, rest[p + 1]) : step[phase[i]];
+      const o = firstPerson ? j * 3 : p, q = firstPerson ? j * 4 : d;
+      for (let h = 0; h < 3; h++) {
+        positions[o + h] = rest[p + h] + (target[p + h] - rest[p + h]) * k;
+        dirs[q + h] = Math.round(normals[d + h] + (normal[p + h] - normals[d + h]) * k);
+      }
+      // Keep the raised arm at full length as it swings down from the hat.
+      if (phase[i] === 5 && k > 0 && k < 1) {
+        const x = -.983 + .082 * k, y = 1.372 - .063 * k, z = -.267 + .043 * k;
+        const dx = positions[o] - x, dy = positions[o + 1] - y, dz = positions[o + 2] - z;
+        const a = Math.hypot(rest[p] + .983, rest[p + 1] - 1.372, rest[p + 2] + .267);
+        const b = Math.hypot(target[p] + .901, target[p + 1] - 1.309, target[p + 2] + .224);
+        const length = (a + (b - a) * k) / (Math.hypot(dx, dy, dz) || 1);
+        positions[o] = x + dx * length; positions[o + 1] = y + dy * length; positions[o + 2] = z + dz * length;
+      }
+      if (phase[i] === 5 && release) {
+        const lift = release * over(1.36, 1.54, rest[p + 1]);
+        positions[o] += .026 * lift;
+        positions[o + 2] -= .054 * lift;
+      }
+      if (reach && phase[i] === 4) positions[o + 2] += outside * Math.min(grip[i] / 72, 1);
+      if (reach && i >= palm.first && (i - palm.first) * 3 < palm.delta.length) {
+        const side = phase[i] === 5 ? 1 : 0, weight = arm[i] / 255;
+        // The signed offsets in the asset are in quarter millimetres.
+        const at = (i - palm.first) * 3, kOpen = uncurled[side] * .00025;
+        for (let h = 0; h < 3; h++) positions[o + h] += palm.delta[at + h] * kOpen;
+        positions[o + 1] += dip * (side ? left : right) * weight;
+      }
+      if (firstPerson) {
+        const back = 1 - over(.05, .85, arm[i] / 255);
+        positions[o] -= .30 * back; positions[o + 1] -= .25 * back; positions[o + 2] += .09 * back * Math.sign(positions[o + 2]);
+      }
+      if (angle && grip[i]) {
+        const strength = grip[i] * .01 * k;
+        turn(positions, o, positions[o] - AT[0], positions[o + 1] - AT[1], positions[o + 2] - AT[2], strength, c, s);
+        turn(dirs, q, dirs[q], dirs[q + 1], dirs[q + 2], strength, c, s);
+      }
+      if (firstPerson) for (let h = 0; h < 3; h++) positions[o + h] += MOVE[h];
+    }
+  }
+
+  let was = 0, held = 0;
   return {
-    pos, dir, lin, /** How far along she is, 0 … 1, and how far the wheel is turned. Tells whether anything has changed. */
-    pose(u, a = 0) { a = u > 0.6 ? slip(a) : 0; if (Math.abs(u - was) < 1e-4 && Math.abs(a - held) < 2e-3) return false; const all = Math.abs(u - was) >= 1e-4; was = u; held = a; if (all) write(u, a, pos, dir, 0, n); else write(u, a, pos.subarray(ARMS * 3), dir.subarray(ARMS * 4), ARMS, LAST, ARMS); for (const [o, i, p] of ends) for (let j = 0; j < 3; j++) lin[o + j] = p[j] + pos[i * 3 + j] - P[i * 3 + j]; return true; },
-    /** She at the wheel, for good, as a mesh of its own that is already in its place in the car; `look` says how much of her goes with the wheel, see brush.js. */
-    seated() { const q = P.slice(), d = new Int8Array(N); write(1, 0, q, d, 0, n); for (let i = 0; i < q.length; i++) q[i] += MOVE[i % 3]; const look = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { look[i * 4] = 11; look[i * 4 + 2] = 255; if (hold[i]) look[i * 4 + 3] = 100 + Math.round(hold[i] * 100); } return { ...body, pos: q, dir: d, look }; },
-    /** What she sees of herself while she drives: sleeves and hands, for a mesh of their own in its place in the car. `reach(a)` lays them on the wheel. */
-    sleeves() { const many = LAST - ARMS, idx = [], within = ([from, count], v) => v >= from && v < from + count, seen = v => { for (const { sleeve, fore } of [LEFT, RIGHT]) { if (within(sleeve, v) && v - sleeve[0] >= SIDES / 2 && v - sleeve[0] < SIDES) return along[v] > 0.7; if (within(fore, v)) return hold[v] > 0.93; } return v >= ARMS && v < LAST; } /* neither what is deep inside the sleeves nor their lining up there */; for (let i = 0; i < body.t; i += 3) { const t = [body.idx[i], body.idx[i + 1], body.idx[i + 2]]; if (t.every(seen)) idx.push(...t.map(v => v - ARMS)); } const mesh = { pos: new Float32Array(many * 3), dir: new Int8Array(many * 4), col: body.col.slice(ARMS * 4, LAST * 4), idx: new Uint32Array(idx), lin: new Float32Array(7), n: many, t: idx.length, edges: 0 }; let last = null;
-      const reach = a => { a = slip(a); if (last !== null && Math.abs(a - last) < 2e-3) return false; last = a; write(1, a, mesh.pos, mesh.dir, ARMS, LAST, ARMS, BACK); for (let i = 0; i < mesh.pos.length; i++) mesh.pos[i] += MOVE[i % 3]; for (let i = 3; i < mesh.dir.length; i += 4) mesh.dir[i] = N[(ARMS * 4) + i]; return true; }; reach(0); return { mesh, reach }; },
+    pos, dir, lin,
+    pose(u, angle = 0) {
+      const a = u > .6 ? wheelAngle(angle) : 0, changed = Math.abs(u - was) >= 1e-4;
+      if (!changed && Math.abs(a - held) < .002) return false;
+      write(u, a, changed ? null : turning, pos, dir);
+      trace(lin, wire, pos);
+      was = u; held = a; return true;
+    },
+    // The race shader uses 100..200 for the influence of the wheel.
+    seated() {
+      const p = target.slice(), d = normals.slice(), look = new Uint8Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        for (let h = 0; h < 3; h++) { p[i * 3 + h] += MOVE[h]; d[i * 4 + h] = normal[i * 3 + h]; }
+        look[i * 4] = 11; look[i * 4 + 2] = 255;
+        if (grip[i]) look[i * 4 + 3] = 100 + grip[i];
+      }
+      return { ...body, pos: p, dir: d, look };
+    },
+    // Only the sleeves and hands are visible from the driver's seat.
+    sleeves() {
+      const count = arms.length, remap = new Int32Array(n).fill(-1), indices = [];
+      const select = (data, size) => {
+        const copy = new data.constructor(count * size);
+        arms.forEach((i, j) => { for (let h = 0; h < size; h++) copy[j * size + h] = data[i * size + h]; });
+        return copy;
+      };
+      arms.forEach((i, j) => { remap[i] = j; });
+      for (let i = 0; i < body.t; i += 3) {
+        const a = remap[body.idx[i]], b = remap[body.idx[i + 1]], c = remap[body.idx[i + 2]];
+        if (a >= 0 && b >= 0 && c >= 0) indices.push(a, b, c);
+      }
+      const mesh = {
+        pos: new Float32Array(count * 3), dir: select(normals, 4), col: select(body.col, 4), uv: select(body.uv, 2),
+        idx: new Uint32Array(indices), lin: new Float32Array(7), n: count, t: indices.length, edges: 0
+      };
+      let last = null;
+      const reach = angle => {
+        const a = wheelAngle(angle);
+        if (last !== null && Math.abs(a - last) < .002) return false;
+        write(1, a, arms, mesh.pos, mesh.dir, true); last = a; return true;
+      };
+      reach(0);
+      return { mesh, reach };
+    },
   };
 }
 /** Any piece of hers, moved to the place where she drives. */

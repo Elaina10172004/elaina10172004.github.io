@@ -24,9 +24,9 @@ const read = (eye, az, el, wide, sy, a, P) => { const { f, r, u } = axes(az, el)
 const hang = (q, a, P) => { const { f, r, u } = axes(q.az, q.el), d = q.half / q.wide; return { ...q, d, f, r, u, eye: P.map((p, i) => p - d * (f[i] + r[i] * q.n[0] * q.wide * a + u[i] * (q.n[1] - q.sy) * q.wide)) }; };
 const HUES = [[0.45, 0.62, 1], [1, 0.76, 0.34], [1, 0.46, 0.72]], DUST = [[1, 0.80, 0.40], [1, 0.58, 0.66], [0.60, 0.70, 1], [1, 0.95, 0.80]];
 
-/** `cars`, `face`, `glow`: see streets.js; `lifts`: see crowd.js. `inside(x, z)`: whether a place is on the picture of the map. */
-export async function createRun({ gl, painter, net, mood, cars, face, glow, lifts, touch = false, inside = () => true }) {
-  const roads = createRoads(net); await frame(); const S = await createStreets(gl, { painter, net, mood, cars, face, glow }), { xy, first, to, by, ends, kind } = net, place = i => [xy[i * 2], xy[i * 2 + 1]], floor = (x, z) => roads.floor(x, z), tour = createTour(net, name => S.thing(name));
+/** `cars`, `glow`: see streets.js; `lifts`: see crowd.js. `inside(x, z)`: whether a place is on the picture of the map. */
+export async function createRun({ gl, painter, net, mood, cars, glow, lifts, touch = false, inside = () => true }) {
+  const roads = createRoads(net); await frame(); const S = await createStreets(gl, { painter, net, mood, cars, glow }), { xy, first, to, by, ends, kind } = net, place = i => [xy[i * 2], xy[i * 2 + 1]], floor = (x, z) => roads.floor(x, z), tour = createTour(net, name => S.thing(name));
 
   /* ---- the masons: what is needed around her is asked for in good time, what lies behind is given back ---- */
   const yard = new Worker(new URL('./yard.js', import.meta.url), { type: 'module' }), plan = new Map(), asked = new Set(), come = []; let stocked = null, begun = false, opened = null, tended = -1; const open = new Promise(r => { opened = r; });

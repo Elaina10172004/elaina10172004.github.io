@@ -1,8 +1,10 @@
-// Draws the intersection as pixel art, as a finished model, as a wireframe, or as two of these at once with a line between them.
+// The same crossing in ink, in colour, and as a wireframe.
 // Sky light is measured once per vertex with 128 shadow maps and kept as a small light field, so it follows the time of day.
 import { mul, look, ortho, unit } from './kit.js';
-import { programs, upload, feed, MODEL } from '../gl.js';
+import { programs, upload, MODEL } from '../gl.js';
 import { HALF, DEEP } from './town.js';
+import { PASSENGER } from './dolls.js';
+import { PRINT, CARD, alignSun, COMETS } from './opening.js';
 import { createPainter } from './paint.js';
 
 const NOISE = `
@@ -21,11 +23,12 @@ vec3 turnBy(vec3 v, vec4 s){ if (s.w != 0.) { float r = roundEven(s.w * .125), p
 const SOLID_VERT = HEAD + `
 layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol;
 layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; layout(location = 5) in vec4 iTint;
+layout(location = 9) in vec2 aAtlas;
 invariant gl_Position; uniform mat4 uView; uniform sampler2D uBake; uniform bool uBaked; uniform vec3 uS0, uS1, uS2, uSide, uBounce, uLamp; uniform vec3 uLamps[16];
-out vec3 vP, vN, vC, vSky, vO; out float vSeed; flat out int vMat; flat out vec4 vSpin;
+out vec3 vP, vN, vC, vSky; out vec2 vAtlas; out float vSeed; flat out int vMat; flat out vec4 vSpin;
 ${MOVE}
 void main(){
-  vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(aDir.xyz / 127.), iSpin); vMat = int(aDir.w + .5) & 15; vO = aPos; vSeed = aCol.a; vSpin = iSpin; vP = P; vN = N;
+  vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(aDir.xyz / 127.), iSpin); vMat = int(aDir.w + .5) & 15; vAtlas = aAtlas; vSeed = aCol.a; vSpin = iSpin; vP = P; vN = N;
   vC = vMat == 2 ? iTint.rgb : pow(aCol.rgb, vec3(2.2)); if (vMat == 3) vC *= iTint.rgb;
   vec4 sh; float open;
   if (uBaked) { sh = texelFetch(uBake, ivec2(gl_VertexID & 511, gl_VertexID >> 9), 0); open = sh.x; }
@@ -36,10 +39,10 @@ void main(){
   gl_Position = uView * vec4(P, 1);
 }`;
 const SOLID_FRAG = HEAD + `
-in vec3 vP, vN, vC, vSky, vO; in float vSeed; flat in int vMat; flat in vec4 vSpin;
-uniform sampler2DShadow uShade; uniform sampler2D uPoster, uFace; uniform vec4 uFaceAt; uniform mat4 uSunView; uniform vec3 uSunDir, uSun, uS0, uS1, uS2, uEye, uGold, uPaper, uInk; uniform vec4 uScan, uFrame; uniform float uNight, uLit, uExpose, uTime, uHot; uniform bool uClip, uPlain, uTwo; uniform sampler2DShadow uStill; uniform float uKeep; uniform int uSignal[12]; uniform vec2 uBand;
+in vec3 vP, vN, vC, vSky; in vec2 vAtlas; in float vSeed; flat in int vMat; flat in vec4 vSpin;
+uniform sampler2DShadow uShade; uniform sampler2D uPoster; ${PASSENGER} ${PRINT} uniform mat4 uSunView; uniform vec3 uSunDir, uSun, uS0, uS1, uS2, uEye, uGold, uPaper, uInk; uniform vec4 uScan, uFrame; uniform float uNight, uLit, uExpose, uTime, uHot; uniform bool uClip, uPlain, uTwo; uniform sampler2DShadow uStill; uniform float uKeep; uniform int uSignal[12];
 out vec4 color;
-float band(){ return uBand.y > uBand.x ? pow(clamp((gl_FragCoord.x - uBand.x) / (uBand.y - uBand.x), 0., 1.), .7) : 1.; }
+
 ${NOISE}
 const vec2 TAPS[12] = vec2[](vec2(-.326,-.406), vec2(-.840,-.074), vec2(-.696,.457), vec2(-.203,.621), vec2(.962,-.195), vec2(.473,-.480), vec2(.519,.767), vec2(.185,-.893), vec2(.507,.064), vec2(.896,.412), vec2(-.322,-.933), vec2(-.792,-.598));
 float shade(vec3 P, vec3 N){ vec4 q = uSunView * vec4(P + N * .07 + uSunDir * .05, 1); vec3 p = q.xyz * .5 + .5; float s = 0.; for (int i = 0; i < 12; i++) s += texture(uShade, vec3(p.xy + TAPS[i] * .00105, p.z - .0004)); if (!uTwo) return s / 12.; float t = 0.; for (int i = 0; i < 12; i++) t += texture(uStill, vec3(p.xy + TAPS[i] * .0007, p.z - .0004)); return min(s, t) / 12.; }
@@ -49,9 +52,9 @@ void main(){
   float s = dot(vP, uScan.xyz) - uScan.w; vec3 N = normalize(vN), V = normalize(uEye - vP);
   if (s < 0.) {                                                  // already scanned: blank paper with a hint of form
     vec3 c = mix(uPaper, uInk, .018 + .045 * (1. - abs(N.y)) * (.6 + .4 * N.x)); c = mix(c, uGold, (.55 * exp(s * 1.6) + .12 * exp(s * .22)) * uHot); if (s > -.12) c = mix(c, uGold, .9 * uHot);
-    color = vec4(c, 1) * band(); return; }
+    color = vec4(c, 1); return; }
   if (vMat == 3 && !gl_FrontFacing) N = N;
-  if (uClip && !gl_FrontFacing) { color = vec4(mix(uPaper, vec3(.24, .25, .47), .85), 1); return; }
+  if (uClip && !gl_FrontFacing && !(vMat > 12 && vAtlas.x > 0.)) { color = vec4(mix(uPaper, vec3(.24, .25, .47), .85), 1); return; }
   vec3 base = vC, L = uSunDir; float d = max(dot(N, L), 0.), k = 1.; if (vMat == 3) d = pow(clamp(dot(N, L) * .5 + .5, 0., 1.), 1.6) * .95;
   if (vMat == 9) { float n = noise(vP.xz * .23) * .4 + noise(vP.xz * 1.9) * .3 + noise(vP.xz * 13.) * .3; base *= .82 + .36 * n; }
   if (vMat == 10) base = mix(base, vec3(.15, .16, .27), .34 * smoothstep(.45, .8, noise(vP.xz * 3.1) * .6 + noise(vP.xz * 15.) * .4));
@@ -70,20 +73,33 @@ void main(){
   if (vMat == 8) { vec2 u = vec2(vC.r, vC.g); u = pow(u, vec2(1. / 2.2)); vec4 t = texture(uPoster, (uFrame.xy + vec2(mix(-.12, 1.12, u.x), mix(-.02, 1.0, u.y)) * uFrame.zw)); if (u.x < .108 || u.x > .892) t = vec4(0); vec3 bg = mix(vec3(.52, .50, .93), vec3(.20, .19, .62), u.y); vec3 px = pow(t.rgb / max(t.a, .01), vec3(2.2)); c = mix(bg, px, t.a) * (.55 + .5 * uNight + .5 * dot(light, vec3(.33)) * (1. - uNight)); }
   if (vMat == 12) c = c * mix(1., .55, uNight) + base * uNight * (vSeed > 0. ? 1.5 : .42);
   if (vMat > 12) {                                              // the figure and her car: two tones with a clean edge, like a drawn cel
-    if (vMat == 13) { vec2 u = (vO.zy - uFaceAt.xy) / uFaceAt.z + .5; if (vO.x > uFaceAt.w && all(greaterThan(u, vec2(.02))) && all(lessThan(u, vec2(.98)))) { vec2 b = vec2(abs(u.x - .5) - .265, u.y - .345) * vec2(1., 1.5); base = mix(base, base * vec3(1., .56, .55), .62 * exp(-dot(b, b) / .0055)); vec4 t = texture(uFace, u); base = mix(base, pow(t.rgb / max(t.a, .01), vec3(2.2)), t.a); } }
-    float n = dot(N, L), step_ = vMat == 13 ? smoothstep(-.30, .10, n) : smoothstep(-.02, .05, n), sun = step_ * mix(.18, 1., smoothstep(.30, .62, lit)) * smoothstep(.10, .42, vSeed); if (vMat == 13) sun = max(sun, .52);      // a face is never left in the dark
+    base = passenger(base, vAtlas);
+    float n = dot(N, L), step_ = vMat == 13 ? smoothstep(-.30, .10, n) : smoothstep(-.02, .05, n), sun = step_ * mix(.18, 1., smoothstep(.30, .62, lit)) * smoothstep(.10, .42, vSeed); if (vMat == 13) {
+      sun = vAtlas.x > 0. ? .59 + .21 * smoothstep(-.5, .75, n) * lit : .34 + .59 * smoothstep(-.35, .48, n) * lit;
+    }      // a face is never left in the dark
     c = base * (vSky * 1.12 + uSun * sun * .62);
-    float rim = smoothstep(.66, .74, 1. - max(dot(N, V), 0.)) * smoothstep(-.1, .25, n) * lit; c += (base * .6 + .10) * uSun * rim * .55;
+    float rim = smoothstep(.66, .74, 1. - max(dot(N, V), 0.)) * smoothstep(-.1, .25, n) * lit; c += (base * .6 + .10) * uSun * rim * (vMat == 13 ? .07 : .55);
     if (vMat == 15) { float g = dot(N, H); c = mix(c, air(R), .07 + .38 * f) + uSun * lit * (smoothstep(.962, .974, g) * .85 + smoothstep(.86, .90, g) * .10); } }
   c += base * uGold * uGold * (exp(-s * .8) * 1.5 + exp(-s * .16) * .16) * uHot;      // the plane throws its own light
   c = 1. - exp(-c * uExpose); c = pow(c, vec3(1. / 2.2)); c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1.20); c = mix(c, c * c * (3. - 2. * c), .22);
+  // Preserve the original emissive colours under the brim while the street light changes.
+  if (vMat > 12 && vAtlas.x > 0.) {
+    float albedo = vMat == 13 ? .78 : .54;
+    c = mix(c, pow(base, vec3(1. / 2.2)), albedo * mix(1., .35, uNight));
+  }
   if (s < .12) c = mix(c, uGold, .95 * uHot);
+  if (uPrint.x + uPrint.y > 0.) c = printColor(c, base, N, V, vMat, vAtlas);
   color = vec4(c, uKeep);
 }`;
 const DEPTH_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; invariant gl_Position; uniform mat4 uView; ${MOVE} void main(){ vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz; gl_Position = uView * vec4(P, 1); }`;
 /* An ink line around every part of the figure: its back faces, pushed outwards by a constant width on the screen. */
-const HULL_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; uniform mat4 uView; uniform vec2 uPx; uniform float uThick; out vec3 vC, vP; ${MOVE}
-void main(){ vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(aDir.xyz / 127.), iSpin); vP = P; vC = aCol.rgb; vec4 c = uView * vec4(P, 1); vec2 d = (uView * vec4(N, 0)).xy * uPx; float l = length(d); int m = int(aDir.w + .5) & 15; if (m == 11 || l < 1e-5) { gl_Position = c; return; } c.xy += d / l * uThick / uPx * 2. * c.w; gl_Position = c; }`;
+const HULL_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; layout(location = 9) in vec2 aAtlas; uniform mat4 uView; uniform vec2 uPx; uniform float uThick; out vec3 vC, vP; ${MOVE}
+void main(){ vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(aDir.xyz / 127.), iSpin); vP = P; vC = aCol.rgb; vec4 c = uView * vec4(P, 1); vec2 d = (uView * vec4(N, 0)).xy * uPx; float l = length(d); int m = int(aDir.w + .5) & 15; if (m == 11 || l < 1e-5) { gl_Position = c; return; } // Fine strands and eyelashes need a lighter line than the car.
+  // The upper-right tile holds silver hair. Keep the gaps between locks open on small screens.
+  bool hair = m == 14 && aAtlas.x > .5 && aAtlas.y < .5;
+  float weight = m == 13 ? (aAtlas.x > 0. ? .15 : (aCol.r < .75 ? 0. : .39)) : (aAtlas.x > 0. ? .48 : 1.);
+  if (hair) weight = .25;
+  c.xy += d / l * weight * uThick / uPx * 2. * c.w; gl_Position = c; }`;
 const HULL_FRAG = HEAD + `in vec3 vC, vP; uniform vec4 uScan; uniform vec3 uLine; out vec4 color; void main(){ if (dot(vP, uScan.xyz) < uScan.w) discard; color = vec4(mix(vC * vC * .30, uLine, .72), 1); }`;
 const DEPTH_FRAG = HEAD + `void main(){}`;
 /* The windscreen: a breath of sky and two slanting streaks. */
@@ -108,28 +124,15 @@ void main(){
   float e = float(gl_VertexID & 1), side = float(gl_VertexID >> 1) * 2. - 1.; vW = uWide * w; float r = max(vW, 1.) * .5 + 1.; vec4 m = mix(c, d, e); vec2 o = vec2(-t.y, t.x) * side * r;
   vD = side * r; vS = mix(p, q, e); vP = mix(A, B, e); m.xy += o / uPx * 2. * m.w; m.z -= uLift * m.w; gl_Position = m;
 }`;
-const LINE_FRAG = HEAD + `in float vS, vD, vW; in vec3 vP; uniform vec3 uInks[2], uGold; uniform float uAlpha, uHot, uDark, uLow; uniform vec4 uTone; uniform bool uClip; uniform vec2 uBand; out vec4 color;
-void main(){ if (vP.y < uLow || uClip && max(abs(vP.x), abs(vP.z)) > ${HALF.toFixed(1)}) discard; float a = smoothstep(max(vW, 1.) * .5 + .5, max(vW, 1.) * .5 - .5, abs(vD)) * min(vW, 1.) * uAlpha, h = exp(vS * .22) * uHot; float r = min(length(vP.xz) / 62., .98); vec3 c = mix(mix(mix(uInks[0], uInks[1], smoothstep(r * .8, r * .8 + .2, uDark)), uTone.rgb, uTone.a), uGold, clamp(h * 1.2, 0., 1.)); a = min(1., a * (1. + h)); if (uBand.y > uBand.x) a *= pow(clamp((gl_FragCoord.x - uBand.x) / (uBand.y - uBand.x), 0., 1.), .7); color = vec4(c, 1) * a; }`;
+const LINE_FRAG = HEAD + `in float vS, vD, vW; in vec3 vP; uniform vec3 uInks[2], uGold; uniform float uAlpha, uHot, uDark, uLow; uniform vec4 uTone; uniform bool uClip; out vec4 color;
+void main(){ if (vP.y < uLow || uClip && max(abs(vP.x), abs(vP.z)) > ${HALF.toFixed(1)}) discard; float a = smoothstep(max(vW, 1.) * .5 + .5, max(vW, 1.) * .5 - .5, abs(vD)) * min(vW, 1.) * uAlpha, h = exp(vS * .22) * uHot; float r = min(length(vP.xz) / 62., .98); vec3 c = mix(mix(mix(uInks[0], uInks[1], smoothstep(r * .8, r * .8 + .2, uDark)), uTone.rgb, uTone.a), uGold, clamp(h * 1.2, 0., 1.)); a = min(1., a * (1. + h)); color = vec4(c, 1) * a; }`;
 
 /* Free strokes for trajectories: world-space segments with their own colour. */
 const STROKE_VERT = HEAD + `layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; layout(location = 2) in float w; layout(location = 3) in vec4 tint; uniform mat4 uView; uniform vec2 uPx; uniform float uDpr; out float vD, vW; out vec4 vC; out vec3 vP;
 void main(){ vec4 c = uView * vec4(a, 1), d = uView * vec4(b, 1); vec2 g = c.xy / c.w * uPx * .5, h = d.xy / d.w * uPx * .5, t = h - g; float l = length(t); bool dot_ = l < .01; t = dot_ ? vec2(1, 0) : t / l; float e = float(gl_VertexID & 1), side = float(gl_VertexID >> 1) * 2. - 1.; vW = w * uDpr; float r = vW * .5 + 1.; vec4 m = mix(c, d, e); vP = mix(a, b, e); vec2 o = vec2(-t.y, t.x) * side * r + (dot_ ? t * (e * 2. - 1.) * r : vec2(0)); vD = dot_ ? side * r : side * r; m.xy += o / uPx * 2. * m.w; m.z -= .0012 * m.w; vC = tint; gl_Position = m; }`;
 const STROKE_FRAG = HEAD + `in float vD, vW; in vec4 vC; in vec3 vP; uniform vec4 uScan; out vec4 color; void main(){ if (dot(vP, uScan.xyz) > uScan.w) discard; color = vec4(vC.rgb, 1) * vC.a * smoothstep(vW * .5 + .5, vW * .5 - .5, abs(vD)); }`;
 
-/* The painting, brushed onto the page in broad strokes with dry edges; every stroke has its own progress. */
-const ART_FRAG = HEAD + `
-uniform sampler2D uArt; uniform vec4 uFit; uniform vec2 uPx; uniform float uSwipe[6], uAll, uLightUp; uniform vec3 uWarm; out vec4 color;
-${NOISE}
-float covered(vec2 q, float wide){                             // q: x across the screen 0..1, y in screen heights from the top
-  float best = 0.; q.y += (q.x - .5) * .055;
-  for (int i = 0; i < 6; i++) { float t = uSwipe[i]; if (t <= 0.) continue; float x = (i & 1) == 0 ? q.x : 1. - q.x, mid = (float(i) + .5) / 6. + .010 * sin(x * 7. + float(i) * 2.), y = (q.y - mid) / .118;
-    float hair = noise(vec2(y * 26. + float(i) * 9., x * 2.2 * wide)) * .62 + noise(vec2(y * 71. + float(i) * 5., x * 5. * wide)) * .38, front = t * 1.16 - .04 - x + (hair - .55) * .13, side = 1. - abs(y) + (hair - .62) * .34, dry = smoothstep(.0, .035, front) * smoothstep(.0, .05, side); best = max(best, dry); }
-  return best; }
-void main(){ vec2 g = gl_FragCoord.xy / uPx; g.y = 1. - g.y; float a = uAll > .5 ? 1. : covered(g, uPx.x / uPx.y / 1.6); if (a <= .002) discard; vec3 c = texture(uArt, g * uFit.xy + uFit.zw).rgb; c = min(pow(pow(c, vec3(2.2)) * uWarm * uLightUp, vec3(1. / 2.2)), 1.); color = vec4(c, 1) * a; }`;
-
-/* The bright edge between two states of the picture, as seen on the screen. */
-const BEAM_FRAG = HEAD + `uniform vec4 uBeam; uniform vec3 uGold; uniform float uTime; uniform vec2 uPx; out vec4 o; void main(){ float d = gl_FragCoord.x - uBeam.x, r = uBeam.y, y = gl_FragCoord.y / uPx.y, a = smoothstep(1.5, .5, abs(d) / r), g = exp(-abs(d) / (r * (d < 0. ? 34. : 13.))) * (d < 0. ? .42 : .30) * (.8 + .2 * sin(y * 90. - uTime * 9.)); o = vec4(mix(uGold, vec3(1., .97, .86), a * .55) * (a + g), a * .9 + g * .35) * uBeam.z; if (uBeam.w > .5) { float m = max(o.r, max(o.g, o.b)); o.a = max(m - o.a, 0.) + min(m, .006); } }`;
-const BLANK_FRAG = HEAD + `uniform vec3 uPaper; uniform vec2 uBand; out vec4 o; void main(){ float a = uBand.y > uBand.x ? pow(clamp((gl_FragCoord.x - uBand.x) / (uBand.y - uBand.x), 0., 1.), .7) : 1.; o = vec4(uPaper, 1) * a; }`;
+const CARD_FRAG = HEAD + NOISE + CARD;
 /* Where nothing stands, the plane still turns the world behind it into paper. */
 const BACK_FRAG = HEAD + `uniform vec3 uEye, uX, uY, uZ, uPaper, uGold; uniform vec2 uPx; uniform vec4 uScan; uniform float uHot; out vec4 o; void main(){ vec2 n = gl_FragCoord.xy / uPx * 2. - 1.; vec3 r = uX * n.x + uY * n.y + uZ; if (r.y > -.02) discard; vec3 P = uEye + r * ((-${DEEP.toFixed(1)} - uEye.y) / r.y); float s = dot(P, uScan.xyz) - uScan.w; if (s > .5) { float g = (exp(-s * .22) * .30) * uHot; o = vec4(min(uGold + .6 * uPaper, 1.) * g, g); return; } vec3 c = mix(uPaper, uGold, (.55 * exp(min(s, 0.) * .9) + .12 * exp(min(s, 0.) * .16)) * uHot); if (s > -.35) c = mix(c, uGold, uHot); o = vec4(c, 1); }`;
 
@@ -173,8 +176,8 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   if (!gl) return null;
   const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
   const first = gl.getExtension('WEBGL_provoking_vertex'); first?.provokingVertexWEBGL(first.FIRST_VERTEX_CONVENTION_WEBGL);      // on Metal the other way costs a new list of corners for every drawing
-  const sources = [[SOLID_VERT, SOLID_FRAG], [DEPTH_VERT, DEPTH_FRAG], [HULL_VERT, HULL_FRAG], [GLASS_VERT, GLASS_FRAG], [LINE_VERT, LINE_FRAG], [STROKE_VERT, STROKE_FRAG], [PATCH_VERT, PATCH_FRAG], ...[VEIL_FRAG, ART_FRAG, BEAM_FRAG, BLANK_FRAG, BACK_FRAG, BAKE_FRAG].map(f => [FULL, f])];
-  const painter = await createPainter(gl, { sky, signs, early }), [solid, depth, hull, glass, line, stroke, patch, veil, art, beam, blank, back, baking] = await programs(gl, sources), bare = gl.createVertexArray();
+  const sources = [[SOLID_VERT, SOLID_FRAG], [DEPTH_VERT, DEPTH_FRAG], [HULL_VERT, HULL_FRAG], [GLASS_VERT, GLASS_FRAG], [LINE_VERT, LINE_FRAG], [STROKE_VERT, STROKE_FRAG], [PATCH_VERT, PATCH_FRAG], COMETS.map(x => HEAD + x), ...[VEIL_FRAG, CARD_FRAG, BACK_FRAG, BAKE_FRAG].map(f => [FULL, f])];
+  const painter = await createPainter(gl, { sky, signs, early }), [solid, depth, hull, glass, line, stroke, patch, comets, veil, chart, back, baking] = await programs(gl, sources), bare = gl.createVertexArray();
   const texture = (unit, w, h, inner, format, type, data, filter = gl.NEAREST) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, format, type, data); return t; };
   const shadowMap = (unit, size) => { const t = texture(unit, size, size, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, size, unit }; };
   const sunMap = shadowMap(0, 2048); 
@@ -185,7 +188,9 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   /** Upload a mesh; with `instances` it is drawn once per 12-float record (place, spin, tint). With a list `later` its buffers are only laid out, `pour` fills them. */
   function mesh(m, instanced, later = null) {
     const made = [], buffer = (data, target = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); made.push(b); gl.bindBuffer(target, b); if (later) { gl.bufferData(target, data.byteLength, gl.STATIC_DRAW); later.push([b, data]); } else gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
-    const vao = gl.createVertexArray(); gl.bindVertexArray(vao); buffer(m.pos); attrib(0, 3, gl.FLOAT, 12, 0); buffer(m.dir); attrib(1, 4, gl.BYTE, 4, 0); buffer(m.col); attrib(2, 4, gl.UNSIGNED_BYTE, 4, 0, 0, true); if (m.uv) { buffer(m.uv); attrib(6, 2, gl.SHORT, 4, 0); buffer(m.look); attrib(7, 4, gl.UNSIGNED_BYTE, 4, 0); } if (m.more) { buffer(m.more); attrib(8, 4, gl.UNSIGNED_BYTE, 4, 0); } const rest = m.p ?? 0, own = m.b || rest ? new Uint32Array(m.t + m.b + rest) : m.idx; if (m.b || rest) { own.set(m.idx); if (m.b) own.set(m.big, m.t); if (rest) own.set(m.thin, m.t + m.b); } buffer(own, gl.ELEMENT_ARRAY_BUFFER);
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao); buffer(m.pos); attrib(0, 3, gl.FLOAT, 12, 0); buffer(m.dir); attrib(1, 4, gl.BYTE, 4, 0); buffer(m.col); attrib(2, 4, gl.UNSIGNED_BYTE, 4, 0, 0, true); if (m.uv && m.look) { buffer(m.uv); attrib(6, 2, gl.SHORT, 4, 0); buffer(m.look); attrib(7, 4, gl.UNSIGNED_BYTE, 4, 0); }
+    else if (m.uv) { buffer(m.uv); attrib(9, 2, gl.SHORT, 4, 0, 0, true); }
+    if (m.more) { buffer(m.more); attrib(8, 4, gl.UNSIGNED_BYTE, 4, 0); } const rest = m.p ?? 0, own = m.b || rest ? new Uint32Array(m.t + m.b + rest) : m.idx; if (m.b || rest) { own.set(m.idx); if (m.b) own.set(m.big, m.t); if (rest) own.set(m.thin, m.t + m.b); } buffer(own, gl.ELEMENT_ARRAY_BUFFER);
     let inst = null; if (instanced) { inst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, inst); for (const i of [0, 1, 2]) attrib(3 + i, 4, gl.FLOAT, 48, i * 16, 1); }
     const wire = gl.createVertexArray(); gl.bindVertexArray(wire); buffer(m.lin); attrib(0, 3, gl.FLOAT, 28, 0, 1); attrib(1, 3, gl.FLOAT, 28, 12, 1); attrib(2, 1, gl.FLOAT, 28, 24, 1); gl.bindVertexArray(null);
     return { vao, count: m.t, few: m.b || m.t, from: m.b ? m.t * 4 : 0, panes: rest, after: (m.t + m.b) * 4, inst, wire, buffers: made, edges: m.edges, inked: m.inked ?? 0, n: 0, list: null, fill(list) { this.list = list; this.n = list.length / 12; gl.bindBuffer(gl.ARRAY_BUFFER, inst); gl.bufferData(gl.ARRAY_BUFFER, list, gl.DYNAMIC_DRAW); } };
@@ -226,23 +231,24 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   const strokeVao = gl.createVertexArray(), strokeBuf = gl.createBuffer(); gl.bindVertexArray(strokeVao); gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuf); attrib(0, 3, gl.FLOAT, 44, 0, 1); attrib(1, 3, gl.FLOAT, 44, 12, 1); attrib(2, 1, gl.FLOAT, 44, 24, 1); attrib(3, 4, gl.FLOAT, 44, 28, 1);
   const patchVao = gl.createVertexArray(), patchBuf = gl.createBuffer(); gl.bindVertexArray(patchVao); gl.bindBuffer(gl.ARRAY_BUFFER, patchBuf); attrib(0, 3, gl.FLOAT, 40, 0); attrib(1, 2, gl.FLOAT, 40, 12); attrib(2, 4, gl.FLOAT, 40, 20); attrib(3, 1, gl.FLOAT, 40, 36); gl.bindVertexArray(null);
 
-  let canvasArt = null, faceAt = [0, 0, 1, 1e9]; texture(7, 1, 1, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  texture(7, 1, 1, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
 
   let W = 1, H = 1, ratio = 1, still = 4096;
   /* While the sun is on its way the shadows follow it in small steps: every fourth picture, and at once when it has come to rest. */
   let held = null, seen = null, waits = 0, resting = false; const same = (a, b) => a && a[0] === b[0] && a[1] === b[1] && a[2] === b[2], follow = d => { resting = same(seen, d); if (!held || resting || ++waits > 3) { if (!same(held, d)) held = d; waits = 0; } seen = d; return held; };
   /** Has anything that moves got to another place since the last picture? */
   let slow = null; let before = [], beforeDir = null; const moved = (list, d) => { let k = 0, other = d !== beforeDir; beforeDir = d; for (const m of list) { if (m.clear) continue; const l = m.list ?? []; if (before[k++] !== l.length) { before[k - 1] = l.length; other = true; } for (let i = 0; i < l.length; i++) if (before[k++] !== l[i]) { before[k - 1] = l[i]; other = true; } } return other; };
-  const DONE = [1, 0, 0, -9999], BARE = [1, 0, 0, 9999], NONE = [0, 0];                       // a plane that has everything on its finished side, or on its bare one
+  const DONE = [1, 0, 0, -9999], BARE = [1, 0, 0, 9999];                       // a plane that has everything on its finished side, or on its bare one
 
   /** Everything that has a surface. */
-  function solids(s, sun, scan, hot, band = NONE, moving = s.moving, two = false) {
+  function solids(s, sun, scan, hot, moving = s.moving, two = false) {
     const m = s.mood; gl.useProgram(solid.p); const u = solid.u; gl.uniformMatrix4fv(u.uView, false, s.view); gl.uniformMatrix4fv(u.uSunView, false, sun); gl.uniform1i(u.uShade, 0); gl.uniform1i(u.uBake, 1); gl.uniform1i(u.uPoster, 2);
     for (const [n, v] of [['uSunDir', m.dir], ['uSun', m.sun], ['uS0', m.s0], ['uS1', m.s1], ['uS2', m.s2], ['uSide', m.side], ['uBounce', m.bounce], ['uLamp', m.lamp], ['uEye', s.eye], ['uGold', s.gold], ['uPaper', s.paper], ['uInk', s.ink]]) if (u[n]) gl.uniform3fv(u[n], v);
-    gl.uniform3fv(u.uLamps, s.lamps); gl.uniform4fv(u.uScan, scan); gl.uniform4fv(u.uFrame, s.frame); gl.uniform1iv(u.uSignal, s.signals); gl.uniform1f(u.uNight, m.night); gl.uniform1f(u.uLit, m.lit); gl.uniform1f(u.uExpose, m.expose); gl.uniform1f(u.uHot, hot); blowing(u); gl.uniform1i(u.uTwo, two ? 1 : 0); gl.uniform1i(u.uStill, two ? painter.UNIT.still : 0); gl.uniform1f(u.uKeep, two ? 0.5 : 1); gl.uniform1i(u.uFace, 7); gl.uniform4fv(u.uFaceAt, faceAt);
-    gl.uniform1f(u.uGone, s.gone ?? 0); gl.uniform2fv(u.uBand, band); gl.uniform1i(u.uPlain, s.plain ? 1 : 0);
+    gl.uniform3fv(u.uLamps, s.lamps); gl.uniform4fv(u.uScan, scan); gl.uniform4fv(u.uFrame, s.frame); gl.uniform1iv(u.uSignal, s.signals); gl.uniform1f(u.uNight, m.night); gl.uniform1f(u.uLit, m.lit); gl.uniform1f(u.uExpose, m.expose); gl.uniform1f(u.uHot, hot); blowing(u); gl.uniform1i(u.uTwo, two ? 1 : 0); gl.uniform1i(u.uStill, two ? painter.UNIT.still : 0); gl.uniform1f(u.uKeep, two ? 0.5 : 1); gl.uniform1i(u.uAtlas, 7);
+    gl.uniform3f(u.uPrint, s.intro?.ink ?? 0, s.intro?.gleam ?? 0, 4.1 * ratio);
+    gl.uniform1f(u.uGone, s.gone ?? 0); gl.uniform1i(u.uPlain, s.plain ? 1 : 0);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); s.fixed.forEach((o, i) => { gl.uniform1i(u.uBaked, i === 0 ? 1 : 0); gl.uniform1i(u.uClip, 0); paint(o, u, true); }); gl.uniform1i(u.uBaked, 0); gl.uniform1i(u.uClip, 1); for (const o of moving) if (!o.glass) paint(o, u); gl.disable(gl.POLYGON_OFFSET_FILL);
-    if (band !== NONE) return; hulls(s, scan, moving); const m1 = Math.max(...m.sun), e = 1 + m.expose * 0.4, lit = m.s0.map((q, i) => 1 - Math.exp(-(q * 1.5 + m.sun[i] * 0.35 + 0.02 * m1) * e));
+    hulls(s, scan, moving); const m1 = Math.max(...m.sun), e = 1 + m.expose * 0.4, lit = m.s0.map((q, i) => 1 - Math.exp(-(q * 1.5 + m.sun[i] * 0.35 + 0.02 * m1) * e));
     for (const o of moving) if (o.glass) { over(); gl.useProgram(glass.p); gl.uniformMatrix4fv(glass.u.uView, false, s.view); blowing(glass.u); gl.uniform4fv(glass.u.uScan, scan); gl.uniform3fv(glass.u.uTint, lit.map(q => q ** (1 / 2.2))); paint(o, glass.u); opaque(); }
   }
   /** Ink around the figure and her car. */
@@ -250,16 +256,14 @@ export async function createRenderer(canvas, { sky, signs, early }) {
     if (!(s.outline > 0)) return; gl.useProgram(hull.p); const u = hull.u; gl.uniformMatrix4fv(u.uView, false, s.view); blowing(u); gl.uniform4fv(u.uScan, scan); gl.uniform2f(u.uPx, W, H); gl.uniform1f(u.uThick, s.outline * ratio); gl.uniform3fv(u.uLine, s.line ?? [0.08, 0.07, 0.24]);
     gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); for (const o of list) if (o.doll) paint(o, u); gl.disable(gl.CULL_FACE);
   }
-  /** Only how near things are, so that see-through paint is laid on once. */
-  function depths(s) { gl.colorMask(false, false, false, false); gl.useProgram(depth.p); gl.uniformMatrix4fv(depth.u.uView, false, s.view); blowing(depth.u); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.2, 4); for (const o of [...s.fixed, ...s.moving]) if (!o.glass) paint(o, depth.u, true); gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true); }
   let inside = false;                                                          // on the painter's own sheet the opacity says what is paint: nothing laid over it may change that, only bare paper does
   const over = (bare = false) => { gl.enable(gl.BLEND); if (inside) gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, bare ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE); else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }, opaque = () => { gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); };
   const screen = (p, set, test = false) => { gl.useProgram(p.p); set(p.u); if (!test) gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(bare); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); };
   const patches = (s, from, to, scan) => { if (to > from) { gl.useProgram(patch.p); gl.uniformMatrix4fv(patch.u.uView, false, s.view); gl.uniform1f(patch.u.uTime, s.time); gl.uniform4fv(patch.u.uScan, scan); if (s.right) { const d = s.mood.dir, [a, b] = [s.right, s.up]; gl.uniform3f(patch.u.uDay, a[0] * d[0] + a[1] * d[1] + a[2] * d[2], b[0] * d[0] + b[1] * d[1] + b[2] * d[2], (a[1] * b[2] - a[2] * b[1]) * d[0] + (a[2] * b[0] - a[0] * b[2]) * d[1] + (a[0] * b[1] - a[1] * b[0]) * d[2]); } gl.bindVertexArray(patchVao); gl.drawArrays(gl.TRIANGLES, from / 10, (to - from) / 10); } };
   /** The edges, bright where they can be seen and faint where they are hidden. */
-  function wires(s, scan, hot, band = NONE, strength = s.wires) {
+  function wires(s, scan, hot, strength = s.wires) {
     if (!(strength > 0)) return;
-    gl.useProgram(line.p); const l = line.u; blowing(l); gl.uniform4fv(l.uNod, STILL); gl.uniformMatrix4fv(l.uView, false, s.view); gl.uniform2f(l.uPx, W, H); gl.uniform4fv(l.uScan, scan); gl.uniform3fv(l.uInks, s.inks); gl.uniform1f(l.uDark, s.turned); gl.uniform3fv(l.uGold, s.gold); gl.uniform1f(l.uHot, hot); gl.uniform1f(l.uLow, -99); gl.uniform1f(l.uLift, s.lift ?? 0.00012); gl.uniform2fv(l.uBand, band);
+    gl.useProgram(line.p); const l = line.u; blowing(l); gl.uniform4fv(l.uNod, STILL); gl.uniformMatrix4fv(l.uView, false, s.view); gl.uniform2f(l.uPx, W, H); gl.uniform4fv(l.uScan, scan); gl.uniform3fv(l.uInks, s.inks); gl.uniform1f(l.uDark, s.turned); gl.uniform3fv(l.uGold, s.gold); gl.uniform1f(l.uHot, hot); gl.uniform1f(l.uLow, -99); gl.uniform1f(l.uLift, s.lift ?? 0.00012);
     const thin = s.thin ?? 1, shy = q => q[0] * scan[0] + q[2] * scan[2] - scan[3] > 4;
     const run = alpha => { gl.uniform1i(l.uClip, 0); gl.uniform4f(l.uTone, 0, 0, 0, 0);
       for (const o of s.fixed) { gl.bindVertexArray(o.wire); gl.uniform1f(l.uAlpha, alpha * (o.faint ?? 1)); gl.uniform1f(l.uWide, 1.15 * ratio * thin); if (!o.inst) { gl.uniform4f(l.uPlace, 0, 0, 0, 1); gl.uniform4f(l.uSpin, 1, 0, 0, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, o.edges); } else for (let i = 0; i < o.n; i++) { const q = o.list.subarray(i * 12, i * 12 + 12); if (shy(q)) continue; gl.uniform4fv(l.uPlace, q.subarray(0, 4)); gl.uniform4fv(l.uSpin, q.subarray(4, 8)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, o.edges); } }
@@ -268,7 +272,7 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   }
   /** Thin coloured lines along the edges of what is finished; the same edges make up the wireframe later. */
   function contours(s, scan) {
-    const a = (s.contour ?? 0) * (1 - (s.gone ?? 0)); if (!(a > 0)) return; gl.useProgram(line.p); const l = line.u; gl.uniform1f(l.uLow, s.low ?? -99); blowing(l); gl.uniform4fv(l.uNod, STILL); gl.uniformMatrix4fv(l.uView, false, s.view); gl.uniform2f(l.uPx, W, H); gl.uniform4fv(l.uScan, scan.map(v => -v)); gl.uniform3fv(l.uInks, [...s.pen, ...s.pen]); gl.uniform1f(l.uDark, 0); gl.uniform3fv(l.uGold, s.gold); gl.uniform1f(l.uHot, 0); gl.uniform1f(l.uLift, 0.00004); gl.uniform2fv(l.uBand, NONE); gl.uniform1i(l.uClip, 0); gl.uniform4f(l.uTone, 0, 0, 0, 0); gl.uniform4f(l.uPlace, 0, 0, 0, 1); gl.uniform4f(l.uSpin, 1, 0, 0, 0);
+    const a = (s.contour ?? 0) * (1 - (s.gone ?? 0)); if (!(a > 0)) return; gl.useProgram(line.p); const l = line.u; gl.uniform1f(l.uLow, s.low ?? -99); blowing(l); gl.uniform4fv(l.uNod, STILL); gl.uniformMatrix4fv(l.uView, false, s.view); gl.uniform2f(l.uPx, W, H); gl.uniform4fv(l.uScan, scan.map(v => -v)); gl.uniform3fv(l.uInks, [...s.pen, ...s.pen]); gl.uniform1f(l.uDark, 0); gl.uniform3fv(l.uGold, s.gold); gl.uniform1f(l.uHot, 0); gl.uniform1f(l.uLift, 0.00004); gl.uniform1i(l.uClip, 0); gl.uniform4f(l.uTone, 0, 0, 0, 0); gl.uniform4f(l.uPlace, 0, 0, 0, 1); gl.uniform4f(l.uSpin, 1, 0, 0, 0);
     over(); for (const o of s.fixed) { gl.bindVertexArray(o.wire); gl.uniform1f(l.uAlpha, a); gl.uniform1f(l.uWide, s.nib * ratio); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, o.inked); } opaque();
   }
   function ink(s, scan) { if (!s.strokes.n) return; gl.useProgram(stroke.p); gl.uniformMatrix4fv(stroke.u.uView, false, s.view); gl.uniform2f(stroke.u.uPx, W, H); gl.uniform1f(stroke.u.uDpr, ratio); gl.uniform4fv(stroke.u.uScan, scan); gl.bindVertexArray(strokeVao); gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuf); gl.bufferData(gl.ARRAY_BUFFER, s.strokes.data, gl.DYNAMIC_DRAW, 0, s.strokes.n * 11); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.strokes.n); }
@@ -276,14 +280,12 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   return {
     gl, mesh, pour, bake, painter, get size() { return { W, H, ratio }; },
     resize(w, h, dpr) { ratio = dpr; W = canvas.width = Math.max(1, Math.round(w * dpr)); H = canvas.height = Math.max(1, Math.round(h * dpr)); },
-    /** Eyes and mouth, laid onto the head from the front: `at` is z and y of their middle, their size, and where the front begins. */
-    setFace(img, at) { faceAt = at; upload(gl, 7, img); },
+    /** The same atlas is sampled in the junction and the race. */
+    setAtlas(img) { upload(gl, 7, img); },
     /** Forget what the rehearsal has left behind, and lay out the shadows for the sun at `dir`, bit by bit. */
     *ready(dir, fixed, greens) { painter.forget(); before = []; held = seen = null; if (!dir) return; opaque(); painter.size(W, H); for (const _ of painter.settling(along(dir), dir, fixed, greens, still)) { gl.bindVertexArray(null); yield; } gl.bindVertexArray(null); },
     /** The shadows for a house that is about to be opened, bit by bit on a sheet of their own; says at the end whether they can be used. */
     *opening(list, greens, which) { if (!held) return false; const dir = held, steps = painter.settling(along(dir), dir, list, greens, still, { ...which, ahead: true }); let q; while (!(q = steps.next()).done) { gl.bindVertexArray(null); yield; } gl.bindVertexArray(null); return q.value; },
-    /** The painting of the opening view. */
-    async setArt(img) { const t = await feed(gl, 31, img); gl.activeTexture(gl.TEXTURE0 + 11); gl.bindTexture(gl.TEXTURE_2D, t); gl.deleteTexture(canvasArt); canvasArt = t; },      /* the old one hangs there until the new one is dry */
     /** The finished model as a part of another picture, which it stands in the middle of: `settle` lays out its shadows for the light of that picture, before its sheet is begun, one step with every call, and tells whether they are done; `draw` paints the model onto that sheet, between the depths that are there already. */
     town: {
       settle({ mood, built, greens }) { opaque(); slow ??= painter.settling(along(mood.dir), mood.dir, built, greens, still); const { done, value } = slow.next(); if (done) { slow = null; if (moved([], mood.dir)) castShadows(sunMap, along(mood.dir), []); } opaque(); return !!(done && value); },
@@ -292,29 +294,69 @@ export async function createRenderer(canvas, { sky, signs, early }) {
       mirror(s) { gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); painter.lay(); painter.world({ ...s, scan: DONE, hot: 0, ratio: ratio * 0.5, sketch: true, rain: null, far: true }, along(s.mood.dir), s.built, [], true); gl.bindVertexArray(null); },
     },
     /** `s`: view, eye, mood, signals, lamps, frame, fixed and moving meshes, `built` when the finished picture shows other ones than the wireframe, strokes, patches, colours, and what to show:
-     *  `art` { swipe, all, fit, warm, light } the painting; `wipe` { x, band } the line crossing it; `scan` the plane crossing the model; `under`, `around` and `above` draw what lies around the model, what stands there and the light over all of it; `light` draws the fireworks; `gone` how much of the model has made way for that; `amid`: the painted model stands in the middle of all that and ends at the ground, `low`; `soon`: it will be painted before long, its shadows can be laid out already; `night` draws another picture altogether, `over` what comes over the toy in it, `much` how far it is gone over once more at the end; `toy` { view, eye, list, scan, hot, wires, outline } our own car once it is on its way, on top of everything; `ahead` makes the small pictures that some of this needs, before anything else; `mist` lays the clouds over it; `edge` where the picture ends. */
-    draw(s) { const whole = [W, H, ratio], k = s.art || s.night ? 1 : s.rough ?? 1; if (k < 1) { W = Math.round(W * k); H = Math.round(H * k); ratio *= k; } canvasOf(s, whole); [W, H, ratio] = whole; },
+     *  `intro` controls the opening lens, ink and the chart behind the car; `scan` the plane crossing the model; `under`, `around` and `above` draw what lies around the model, what stands there and the light over all of it; `light` draws the fireworks; `gone` how much of the model has made way for that; `amid`: the painted model stands in the middle of all that and ends at the ground, `low`; `soon`: it will be painted before long, its shadows can be laid out already; `night` draws another picture altogether, `over` what comes over the toy in it, `much` how far it is gone over once more at the end; `toy` { view, eye, list, scan, hot, wires, outline } our own car once it is on its way, on top of everything; `ahead` makes the small pictures that some of this needs, before anything else; `mist` lays the clouds over it; `edge` where the picture ends. */
+    draw(s) { const whole = [W, H, ratio], k = s.night ? 1 : s.rough ?? 1; if (k < 1) { W = Math.round(W * k); H = Math.round(H * k); ratio *= k; } canvasOf(s, whole); [W, H, ratio] = whole; },
   };
   function canvasOf(s, [W0, H0, full]) {
       now = s.time; gust = s.wind ?? 0; const dir = follow(s.mood.dir), sun = along(dir), live = !s.night && s.painted, amid = live && s.amid, old = m => m.doll || m.glass || m.plain, built = s.built ?? s.fixed, homes = s.homes?.length ? s.homes : null, casts = homes ? [...built, ...homes.map(h => h.m)] : built, greens = s.greens ?? [], tufts = homes ? [...greens, ...homes.map(h => h.leaves)] : greens, which = { base: `${built.length}:${greens.length}`, open: homes ? homes.map(h => h.no).join('') : '' };
-      opaque(); const flat = s.art, x = s.wipe ? s.wipe.x * W : 0, shown = live && (!flat || x > 0); painter.size(W, H, W0, H0); if (shown) { if (!amid) painter.dye(s.heaven); painter.settle(sun, dir, casts, tufts, still, which); if (moved(s.moving, dir)) castShadows(sunMap, sun, s.moving.filter(m => !m.quiet)); } else if ((live || s.soon) && resting) painter.settle(sun, dir, casts, tufts, still, which); s.ahead?.();
+      opaque(); painter.size(W, H, W0, H0); if (live) { if (!amid) painter.dye(s.heaven); painter.settle(sun, dir, casts, tufts, still, which); if (moved(s.moving, dir)) castShadows(sunMap, sun, s.moving.filter(m => !m.quiet)); } else if (s.soon && resting) painter.settle(sun, dir, casts, tufts, still, which); s.ahead?.();
       gl.clearColor(0, 0, 0, 0); const hot = s.hot, fade = (v = s.veil, behind = false) => { if (!v) return; over(behind); if (behind) gl.depthRange(1, 1); else gl.blendFunc(gl.ZERO, gl.SRC_ALPHA); screen(veil, u => { gl.uniform2f(u.uPx, W, H); gl.uniform4fv(u.uVeil, v); gl.uniform1f(u.uCell, (s.cell ?? 2) * ratio); gl.uniform1f(u.uDry, behind ? 1 : 0); gl.uniform3fv(u.uPaper, s.paper); }, behind); gl.depthRange(0, 1); opaque(); };
       const sheet = (own = false) => { inside = own; painter.begin(); }, lay = (plain = false, bare = 0) => { inside = false; opaque(); painter.finish({ ratio: full, bare }, plain); opaque(); };      // everything is painted on a sheet and comes to the canvas last
-      const finish = () => { if (s.toy) { const q = s.toy, t = { ...s, mood: q.mood ?? s.mood, view: q.view, eye: q.eye, fixed: [], moving: q.list, gone: 0, plain: true, outline: q.outline, thin: 1 }; opaque(); gl.clear(gl.DEPTH_BUFFER_BIT); solids(t, along(t.mood.dir), q.scan, q.hot); if (q.wires > 0) { over(); wires(t, q.scan, q.hot, NONE, q.wires); } } opaque(); s.mist?.(); opaque(); fade(s.edge ?? null); gl.bindVertexArray(null); };
+      const finish = () => { if (s.toy) { const q = s.toy, t = { ...s, mood: q.mood ?? s.mood, view: q.view, eye: q.eye, fixed: [], moving: q.list, gone: 0, plain: true, outline: q.outline, thin: 1 }; opaque(); gl.clear(gl.DEPTH_BUFFER_BIT); solids(t, along(t.mood.dir), q.scan, q.hot); if (q.wires > 0) { over(); wires(t, q.scan, q.hot, q.wires); } } opaque(); s.mist?.(); opaque(); fade(s.edge ?? null); gl.bindVertexArray(null); };
       if (s.night) { const much = s.much ?? 0; sheet(); s.night(painter.onto); finish(); if (s.over) { s.over(); opaque(); } lay(much <= 0, 1 - much); return; }
       gl.bindBuffer(gl.ARRAY_BUFFER, patchBuf); gl.bufferData(gl.ARRAY_BUFFER, s.patches.data, gl.DYNAMIC_DRAW, 0, s.patches.end);
       const paper = (scan = s.scan, hot_ = hot) => { over(true); if (inside) gl.depthRange(1, 1); screen(back, u => { gl.uniform3fv(u.uEye, s.eye); gl.uniform3fv(u.uX, s.behind[0]); gl.uniform3fv(u.uY, s.behind[1]); gl.uniform3fv(u.uZ, s.behind[2]); gl.uniform3fv(u.uPaper, s.paper); gl.uniform3fv(u.uGold, s.gold); gl.uniform2f(u.uPx, W, H); gl.uniform4fv(u.uScan, scan); gl.uniform1f(u.uHot, hot_); }, inside); gl.depthRange(0, 1); opaque(); };
       /* the finished model, then the sky behind it, then what can be seen through */
-      const scene = (scan, heat, cut) => { const q = { ...s, mood: dir === s.mood.dir ? s.mood : { ...s.mood, dir }, scan, hot: heat, ratio }; painter.lay(); if (s.within) painter.homes(q, sun, homes); painter.world(q, sun, built, s.moving.filter(m => !old(m)), cut); if (!s.within) painter.homes(q, sun, homes); painter.leaves(q, sun, s.greens); if (homes) painter.leaves({ ...q, dense: 1, away: -2, wind: 0 }, sun, homes.map(h => h.leaves), true); if (!amid) { painter.dome(q); if (cut) paper(); } solids({ ...s, mood: q.mood, fixed: [] }, sun, scan, heat, NONE, s.moving.filter(old), true); opaque(); contours({ ...s, fixed: built }, scan); if (homes) { painter.glaze(q, sun, homes); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bakeTex); } painter.panes(q, sun, built); opaque(); };
-      if (flat) {
-        const draw = () => { over(); screen(art, u => { gl.uniform1i(u.uArt, 11); gl.uniform4fv(u.uFit, flat.fit); gl.uniform2f(u.uPx, W, H); gl.uniform1fv(u.uSwipe, flat.swipe); gl.uniform1f(u.uAll, flat.all ? 1 : 0); gl.uniform3fv(u.uWarm, flat.warm); gl.uniform1f(u.uLightUp, flat.light); }); };
-        if (!(x > 0)) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT); draw(); opaque(); fade(); return; }
-        gl.enable(gl.SCISSOR_TEST); const b = s.wipe.band * W, X = Math.round(Math.min(x, W)); gl.scissor(0, 0, X, H); sheet(true); scene(DONE, 0, false); over(); patches(s, 0, s.patches.low, DONE); opaque();
-        const from = Math.max(0, Math.round(x - b)); if (from < X) { const band = [x - b, x]; gl.scissor(from, 0, X - from, H); gl.clear(gl.DEPTH_BUFFER_BIT); over(true); screen(blank, u => { gl.uniform3fv(u.uPaper, s.paper); gl.uniform2fv(u.uBand, band); }); gl.depthMask(true); depths(s); over(); solids(s, sun, BARE, 0, band); wires(s, BARE, 0, band, 0.95); }
-        gl.scissor(0, 0, X, H); lay(); gl.scissor(X, 0, Math.max(1, W - X), H); if (X < W) draw(); gl.disable(gl.SCISSOR_TEST); over(); const shine = w => screen(beam, u => { gl.uniform4f(u.uBeam, x, ratio, s.wipe.power ?? 1, w); gl.uniform3fv(u.uGold, s.gold); gl.uniform1f(u.uTime, s.time); gl.uniform2f(u.uPx, W, H); }); shine(0);
-        gl.colorMask(false, false, false, true); gl.blendFunc(gl.ONE, gl.ONE); shine(1); gl.colorMask(true, true, true, true);      // light over open sky: nothing may be brighter than it is opaque, browsers disagree about that
-        opaque(); fade(); return;
-      }
+      const scene = (scan, heat, cut) => {
+        const q = { ...s, mood: dir === s.mood.dir ? s.mood : { ...s.mood, dir }, scan, hot: heat, ratio };
+        const intro = s.intro, paperWeight = intro?.plate ?? 0;
+        painter.lay();
+        if (paperWeight < 1) {
+          if (s.within) painter.homes(q, sun, homes);
+          painter.world(q, sun, built, s.moving.filter(m => !old(m)), cut);
+          if (!s.within) painter.homes(q, sun, homes);
+          painter.leaves(q, sun, s.greens);
+          if (homes) painter.leaves({ ...q, dense: 1, away: -2, wind: 0 }, sun, homes.map(h => h.leaves), true);
+          if (!amid) {
+            q.disc = alignSun(intro, q.behind, q.disc, W / H);
+            painter.dome(q);
+            if (cut) paper();
+            // Glazing in the distant shop windows shares the sky's exposure.
+            if (paperWeight > 0) painter.panes(q, sun, built);
+          }
+        }
+        if (paperWeight > 0) {
+          // The chart is always behind the car. The character is drawn only once.
+          over();
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          screen(chart, u => {
+            gl.uniform2f(u.uPx, W, H);
+            gl.uniform3f(u.uChart, paperWeight, intro.drift, intro.depth);
+            gl.uniform3fv(u.uMark, intro.disc);
+          });
+          opaque();
+        }
+        solids({ ...s, mood: q.mood, fixed: [] }, sun, scan, heat, s.moving.filter(old), true);
+        opaque();
+        if (paperWeight < 1) {
+          contours({ ...s, contour: s.contour * (1 - paperWeight), fixed: built }, scan);
+          if (homes) { painter.glaze(q, sun, homes); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bakeTex); }
+          if (!paperWeight) painter.panes(q, sun, built);
+          opaque();
+        }
+        if (intro?.stars > 0) {
+          over();
+          const u = comets.u;
+          gl.useProgram(comets.p); gl.bindVertexArray(bare);
+          gl.uniformMatrix4fv(u.uView, false, s.view);
+          gl.uniform3fv(u.uCentre, intro.centre);
+          gl.uniform4fv(u.uPath, intro.path);
+          gl.uniform2f(u.uPx, W, H);
+          gl.uniform1f(u.uFade, intro.stars);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 12 + 3 * 32);
+          opaque();
+        }
+      };
       const whole = live && !amid; sheet(whole); if (whole) scene(s.scan, hot, s.cut);
       else { if (s.behind) paper(BARE, 0); if (s.under) { s.under(); opaque(); } if (amid) scene(s.scan, hot, true); else solids(s, sun, s.scan, hot); if (s.around) { s.around(); opaque(); } }
       over(); patches(s, 0, s.patches.low, s.scan); wires(s, s.scan, hot); ink(s, s.scan); patches(s, s.patches.low, s.patches.end, s.scan); if (s.above) s.above(); s.light?.(W, H, ratio); opaque(); fade(s.veil, !s.gone); finish(); lay(!whole);

@@ -50,7 +50,6 @@ function along(p, u) {
 }
 /** Which outing the broom is on just now, and how much of it has passed, or null. */
 const outing = () => { const q = roam - OUT.first; return q < 0 || q % OUT.every > OUT.lasts ? null : { k: Math.floor(q / OUT.every), u: (q % OUT.every) / OUT.lasts }; };
-const SWEEPS = [[0.62, 0.46, 0.86], [0.98, 0.66, 0.55], [1, 0.80, 0.50], [0.78, 0.55, 0.80], [0.42, 0.34, 0.62], [0.35, 0.28, 0.56]];
 
 /* ---- state ---- */
 let clock = 0, portrait = null, spots = {}, lift = null, skyAt = -1, skyKey = '', roadTime = 52, shot = null, filmAt = -1, stale = true, told = '', scene = '', hourOf = 0, stops = null, shown = null, width = 0, height = 0, moving = 0, before = -1, passed = 0, pace = 16, kept = -1, more = false;
@@ -184,7 +183,7 @@ function beside(p, { keep: [left, up, down] }, top) {
   return { x: Math.max(p.x, left), y: Math.min(Math.max(p.y, up), down) };
 }
 /** The hour a scene belongs to; the sky runs there while she comes in. */
-const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hour) time.travel(h, when(AT.look) - when(AT.sweep)); else if (h && time.hour > 4.6 && time.hour < 20.9) time.travel(h, when(AT.zero + CUES.night[1]) - when(AT.zero + CUES.night[0])); };
+const travelTo = h => { if (h === hourOf) return; hourOf = h; if (h === CUES.hour) time.travel(h, when(AT.look) - when(AT.ink)); else if (h && time.hour > 4.6 && time.hour < 20.9) time.travel(h, when(AT.zero + CUES.night[1]) - when(AT.zero + CUES.night[0])); };
 
 /* ---- one step of everything that is in view ---- */
 function tick(dt, now) {
@@ -194,16 +193,17 @@ function tick(dt, now) {
   const L = T, a = T - AT.draw, t = T - AT.zero, N = T - AT.map;                                  // seconds into the leap, the portrait, the drive, the nightfall
 
   /* who is on the stage */
-  const inFilm = past < H, group = T <= 0 ? 'top' : L < LEAP.end ? 'leap' : T <= AT.sweep ? 'about' : N <= 0 ? 'drive' : 'stars', city = group === 'drive' && t > CUES.night[0];
+  const inFilm = past < H, group = T <= 0 ? 'top' : L < LEAP.end ? 'leap' : T <= AT.ink ? 'about' : N <= 0 ? 'drive' : 'stars', city = group === 'drive' && t > CUES.night[0];
   if (group !== scene) { const was = scene; scene = group; if (group !== 'top') callDrive(); if (was) bar.wake(2); } travelTo(group === 'drive' ? (city ? 21.6 : CUES.hour) : group === 'stars' ? 21.6 : 0);
-  const covers = t >= 2.58 && !!shot, inAbout = inFilm && L > LEAP.said - 0.3 && t < (covers ? 2.62 : 3.4) && N <= 0, inDrive = inFilm && t >= 0 && N < 2.5, inStars = inFilm && N > 0;
+  const inAbout = inFilm && L > LEAP.said - 0.3 && t < .38 && N <= 0, inDrive = inFilm && t >= 0 && N < 2.5, inStars = inFilm && N > 0;
   show(heroEl, inFilm && L < 0.62); show(about, inAbout); show(road, inDrive); show(night, inStars);
   if (heroEl.classList.contains('on')) heroEl.style.opacity = (1 - span(0.05, 0.55, L)).toFixed(3); if (inStars && !still) nightFoot.style.opacity = span(1.7, 2.7, N).toFixed(3);
   const said = !inAbout ? '0' : a < 0.5 ? '1' : a < 1.9 ? '2' : '3'; if (about.dataset.said !== said) about.dataset.said = said;
+  if (inAbout) about.style.opacity = still ? '' : (1 - span(-.50, .32, t)).toFixed(3);
   if (inAbout) paper.style.opacity = still ? '' : span(3.6, 4.4, L).toFixed(3);
 
   /* what passes by itself; at night it stays night until the reader has left */
-  const live = still || (t >= CUES.live && (!pages.paused || runs)), standing = inDrive && !still && (frozen || (t > 2.5 && t < CUES.live)), late = (city || group === 'stars') && time.hour > 2.6 && time.hour < 4.6; time.rest = standing || freeze > 0 || late || pages.paused || (group === 'drive' && !city); freeze -= dt;      // the picture of the street keeps the light it was painted in
+  const live = still || (t >= CUES.live && (!pages.paused || runs)), standing = inDrive && !still && (frozen || (t > 2.5 && t < CUES.live)), late = (city || group === 'stars') && time.hour > 2.6 && time.hour < 4.6; time.rest = standing || freeze > 0 || late || pages.paused || (group === 'drive' && !city); freeze -= dt;      // the street holds its light through the orbit
   if (hold) { hold.t += dt; if (hold.t > 0.32) { time.spin = 7; led = 2; } } else time.spin = 0;
   const turning = time.tick(dt), rise = H > W ? 0.13 : 0; lift = lift === null || still ? rise : lift + (rise - lift) * (1 - Math.exp(-dt * 1.6));
   if (ring) { ring.t += dt; if (ring.t > 1.9) ring = null; } const wave = ring ? { r: ring.t * H * 1.05 + 20, w: Math.min(1, ring.t * 9) * (1 - unit((ring.t - 0.7) / 1.2)) } : null;
@@ -211,7 +211,7 @@ function tick(dt, now) {
 
   /* the portrait */
   const art = { x: spots.art.x, y: spots.art.y - past, w: spots.art.w }, size = 0.225 * Math.min(1.15, H / 900) * (H > W ? 0.72 : 1);
-  let s = 0, busy = false; if (portrait) { let i = 1; while (i < 3 && a > DRAWN[i][0]) i++; const [p, q] = [DRAWN[i - 1], DRAWN[i]]; s = mix(p[1], q[1], unit((a - p[0]) / (q[0] - p[0]))); busy = a > 0 && T < AT.sweep - 1e-6; if (a > 0 && !busy) s = 1; }      // a film stops a hair before its end, never quite on it
+  let s = 0, busy = false; if (portrait) { let i = 1; while (i < 3 && a > DRAWN[i][0]) i++; const [p, q] = [DRAWN[i - 1], DRAWN[i]]; s = mix(p[1], q[1], unit((a - p[0]) / (q[0] - p[0]))); busy = a > 0 && T < AT.ink - 1e-6; if (a > 0 && !busy) s = 1; }      // a film stops a hair before its end, never quite on it
   after = group === 'about' && a > 0 && !busy ? after + dt : 0;
   if (portrait && inAbout) {
     if (!still) {
@@ -236,11 +236,6 @@ function tick(dt, now) {
         : { x: home.x, y: home.y + Math.sin(clock * 1.1) * 5, s: home.s, a: home.a + Math.sin(clock * 0.8) * 0.03, busy: false, tint: PAINTS[1], amount: 0.8, stiff: 5 });
       if (out) for (let n = dt * 46; Math.random() < n; n--) dust.add(flight.broom.x + (Math.random() - 0.5) * 60 * size / 0.225, flight.broom.y + (Math.random() - 0.5) * 50, { vx: (Math.random() - 0.5) * 120, vy: -20 - Math.random() * 90, life: 0.5 + Math.random() * 0.7, size: Math.random() < 0.3 ? 1 : 0, color: ['#7f8df4', '#ffd257', '#b9b8ff', '#5b6ae0'][Math.floor(Math.random() * 4)], fall: 130 });
       if (busy && runs && Math.random() < dt * 14) dust.add(flight.broom.x, flight.broom.y, { vx: (Math.random() - 0.5) * 70, vy: -30 - Math.random() * 60, life: 0.5, size: 0, color: `rgb(${tint.map(v => Math.round(v * 255)).join()})` });
-    } else if (group === 'drive' && drive?.baked && drive.painting && t < 5.1) {
-      const b = drive.brush(t), big = (H * 0.236 * 0.86) / 372;
-      if (t < 2.56) { const i = Math.min(5, Math.max(0, Math.floor(t / 0.42))), early = t < 0; flight.brush(dt, air, { x: early ? mix(-W * 0.06, b.x, span(-0.12, 0, t)) : b.x, y: b.y + (early ? -30 * (1 - unit((t + 0.55) / 0.5)) : 0), s: big, a: b.dir * mix(0.52, -0.52, (i + 0.5) / 6), flip: b.dir, bend: -0.5 * b.dir, tint: SWEEPS[i], amount: 0.95 }, t < 0.02 ? 0 : 1); }
-      else if (t < 2.6 || frozen) flight.none();
-      else if (b.line > -W * 0.1 && b.line < W * 1.16) { const tall = (H * 0.86) / 2152; flight.brush(dt, air, { x: b.line - 6, y: H * 0.93 + Math.sin(t * 21) * 5, s: tall, a: -1.50 + Math.sin(t * 9) * 0.03, flip: 1, bend: 0.35, tint: [1, 0.86, 0.42], amount: 0.7 }); } else flight.none();
     } else if (past < H) flight.none();
   }
 
@@ -250,21 +245,21 @@ function tick(dt, now) {
   const at = name => inDrive && pages.page === pageOf(name) && past < H * 0.4, free = at('drive') && pages.resting && past === 0 && !!drive?.baked; wide.tick(dt); walk.tick(dt, free, at('drive')); guest.tick(dt, free && !walk.on, mouse, look); guest.view.foot = walk.foot; race.tick(dt, at('plan') && pages.resting && past === 0 && t >= CUES.end - 0.02 && !!drive?.baked, at('plan')); if (t >= CUES.end - 0.02 && pages.page === pageOf('plan')) mapped();
   if (inDrive) {
     /* only the words of the page the way leads to, and none while a page is just passed through */
-    const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = rush || here !== 1 ? '-1' : t >= CUES.aside[1] - 0.5 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
-    if (frozen && drive?.rush()) stale = true;                                                // the painting stands still: time for what had to be put off
+    const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = plain() && t > 1 && N < .2 ? (here ? '2' : '1') : rush || here !== 1 ? '-1' : t >= CUES.aside[1] - 0.5 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
+    if (frozen && drive?.rush()) stale = true;                                                // the close-up holds while later scenes warm up
     const alive = live || walk.on || race.on; if (drive && (alive || stale || turning || t !== filmAt || !shot)) {
       if (alive) roadTime += air; const r = drive.frame({ dt: alive ? (pages.paused && !walk.on && !race.on ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live: alive, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
       if (r) { shot = r; stale = false; filmAt = t; }
     }
     const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
   } else if (drive) { drive.rest(); if (!drive.baked && (!flight?.writing || waiting())) drive.warm(); }
-  const veil = plain() ? span(2.2, 3.4, t) * (1 - span(0.3, 1.4, N)) : 1 - span(1.7, 2.4, N); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
+  const veil = (still ? 1 : span(0, 1.10, t)) * (1 - span(1.7, 2.4, N)); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
 
   /* the stars: lights of the city rise into the sky */
   if (inStars) { if (N >= 2.6 || still) stars.enter(); else { if (!stops && drive) stops = drive.stops(); stars.rise(stops ?? [], unit((N - 0.1) / 2.5)); } stars.tick(dt); } else if (N <= 0) { stars.leave(); stops = null; }
 
   /* one sky for everybody */
-  const footTop = spots.foot - past, inFoot = footTop < H, whose = inFoot && (!inFilm || footTop < H * 0.5) ? 'foot' : !inFilm ? '' : group === 'top' || group === 'leap' ? 'hero' : covers && N <= 0 ? 'drive' : inStars ? 'stars' : 'about';
+  const footTop = spots.foot - past, inFoot = footTop < H, whose = inFoot && (!inFilm || footTop < H * 0.5) ? 'foot' : !inFilm ? '' : group === 'top' || group === 'leap' ? 'hero' : t >= 1.10 && shot && N <= 0 ? 'drive' : inStars ? 'stars' : 'about';
   const berth = place(footTop);
   if (flight && !still) {
     const me = owner ?? (whose === 'foot' ? flight.me : null), aspect = W / H; flight.wakes.forEach((q, i) => { wakes.set([(q.x / W - 0.5) * aspect, 0.5 - q.y / H, (0.105 + i * 0.012) * (H > W ? 0.8 : 1), me ? q.w : 0], i * 4); });

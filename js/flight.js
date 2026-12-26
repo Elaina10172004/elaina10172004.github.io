@@ -1,6 +1,5 @@
 // What happens on the sheet above everything else. She writes the name with her broom; when the page is scrolled the broom is
-// pulled away from under her and she jumps into the clouds; from there on the broom works alone, as the pen and the brush of
-// every scene, until she sits on it again on the last page.
+// pulled away from under her and she jumps into the clouds; from there the broom draws the portrait.
 import { SEAT } from './cast.js';
 import { tone } from './palette.js';
 
@@ -114,11 +113,6 @@ export function createFlight(cast, { dust, still = false }) {
     pen(dt, air, { x, y, s, a, busy, tint, amount = 0.95, stiff = 5 }) {
       clock += air; was = 'pen'; cast.clear(); const px = broom.x, py = broom.y, k = follow(dt, busy ? 30 : stiff); broom.flip += (1 - broom.flip) * follow(dt, 9); broom.x += (x - broom.x) * k; broom.y += (y - broom.y) * k; const vx = (broom.x - px) / (dt || 0.016), vy = (broom.y - py) / (dt || 0.016); lately.x += (vx - lately.x) * follow(dt, 9); lately.y += (vy - lately.y) * follow(dt, 9);
       const lean = a + Math.max(-0.22, Math.min(0.22, lately.x * 0.00022)); broom.a += (lean - broom.a) * follow(dt, busy ? 8 : 4); broom.s += (s - broom.s) * follow(dt, 4); broom.bend = mix(broom.bend, busy ? Math.max(-0.8, Math.min(0.8, -lately.y * 0.0009 + lately.x * 0.0004)) : 0, follow(dt, 10)); for (let i = 0; i < 3; i++) wet[i] = mix(wet[i], tint[i], follow(dt, 6)); wet[3] = mix(wet[3], amount, follow(dt, 4)); sweepOff(broom);
-    },
-
-    /** The broom as a wide brush, exactly where the picture is being painted; a little of the way there if it comes from somewhere else. */
-    brush(dt, air, to, near = 1) {
-      clock += air; was = 'brush'; cast.clear(); const k = near >= 1 ? 1 : follow(dt, 9); for (const q of ['x', 'y', 's', 'a', 'flip']) broom[q] = near >= 1 && q !== 'flip' && q !== 'a' ? to[q] : broom[q] + (to[q] - broom[q]) * (q === 'flip' || q === 'a' ? follow(dt, 16) : k); broom.bend = mix(broom.bend, to.bend ?? 0, follow(dt, 14)); if (to.tint) { for (let i = 0; i < 3; i++) wet[i] = mix(wet[i], to.tint[i], follow(dt, 8)); } wet[3] = mix(wet[3], to.amount ?? 0.95, follow(dt, 8)); if (to.x > -W * 0.1 && to.x < W * 1.1) sparkle(broom.x, broom.y, dt, 0.02, 200); sweepOff(broom);
     },
 
     /** Nobody is on the sheet. */
