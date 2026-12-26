@@ -56,10 +56,10 @@ export function rehearsal(gl) {
   /* go on only when the card has finished: whoever asks it something before that has to stand and wait */
   const idle = async () => { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); for (let i = 0; f && i < 90; i++) { await frame(); if (gl.isContextLost() || gl.getSyncParameter(f, gl.SYNC_STATUS) === gl.SIGNALED) break; } gl.deleteSync(f); };
   return {
-    /** One a frame, and every time only when `wait()` has resolved, as long as `go()` is true; says whether it has got to the end. `chief`: just the large programs, which hold the card up for so long that it can be seen unless nothing moves; `hurry()`: somebody is waiting, everything at once. */
-    async walk(shows, go = () => true, wait = null, chief = false, hurry = () => false) { for (const show of shows) for (let n = -1; n < seen.size;) { await wait?.(); await frame(); if (!go()) return false; n = seen.size; const t = performance.now(); step(show, hurry() ? 1e9 : 1, chief); await idle(); cost += (performance.now() - t - cost) * 0.3; } return true; },
+    /** One a frame, and every time only when `wait()` has resolved, as long as `go()` is true; says whether it has got to the end. `chief`: just the large programs, which hold the card up for so long that it can be seen unless nothing moves; `hurry()`: somebody is waiting, everything at once; `many`: so many instead of one, for a moment in which hardly anything moves. */
+    async walk(shows, go = () => true, wait = null, chief = false, hurry = () => false, many = 1) { for (const show of shows) for (let n = -1; n < seen.size;) { await wait?.(); await frame(); if (!go()) return false; n = seen.size; const t = performance.now(); step(show, hurry() ? 1e9 : many, chief); await idle(); cost += (performance.now() - t - cost) * 0.3; } return true; },
     /** How long a step has taken of late, in ms: one or two pictures if the browser remembers these programs from an earlier visit. */ get cost() { return cost; },
     /** All that is new in `show` at once, for a moment in which the picture stands still anyway. */
-    rush(show) { step(show, 1e9, false); },
+    rush(show) { step(show, 1e9, false); }, /** Resolves when the card has finished all of it. */ idle,
   };
 }

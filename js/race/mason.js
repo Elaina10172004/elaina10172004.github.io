@@ -5,7 +5,9 @@ import { buildCity, furnish, clip, inset, area, width, split, heart } from '../d
 import { gaps } from './gaps.js';
 import { dice, tint, rgb } from '../drive/kit.js';
 import { CELL, KERB, FORMS, SHOPS, chance, opens } from './rules.js';
+import { HALF, TAPER, FRONT, BEND, RAIL, side, coming, kerb } from './home.js';
 import { THINGS, REACH } from './stock.js';
+import { festive, HUMP } from './route.js';
 
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, WALL = 2.55;      // so far behind the edge of a block runs the wall that closes the gaps between its houses
 
@@ -56,7 +58,7 @@ const turned = p => (area(p) > 0 ? [...p].reverse() : p), sides = p => p.map((a,
 function grow(p, by) { const s = sides(p), n = p.length; return p.map((q, i) => { const e = s[(i + n - 1) % n], f = s[i], a = by((i + n - 1) % n), b = by(i), d = e.n[0] * f.n[1] - e.n[1] * f.n[0]; if (Math.abs(d) < 0.12) return [q[0] + f.n[0] * (a + b) / 2, q[1] + f.n[1] * (a + b) / 2]; const x = (a * f.n[1] - b * e.n[1]) / d, z = (b * e.n[0] - a * f.n[0]) / d, l = Math.hypot(x, z), m = Math.max(Math.abs(a), Math.abs(b)) * 2.2, k = l > m ? m / l : 1; return [q[0] + x * k, q[1] + z * k]; }); }
 /** Corners rounded off with `r`, except where a side is marked by a third number: there the ground goes on. */
 function rounded(p, r, n = 5) { const o = [], s = sides(p); p.forEach((q, i) => { const e = s[(i + p.length - 1) % p.length], f = s[i], c = clamp(e.ux * f.ux + e.uz * f.uz, -1, 1), half = Math.tan(Math.acos(c) / 2), t = Math.min(r * half, e.l * 0.42, f.l * 0.42); if (t < 0.3 || q[2] || p[(i + p.length - 1) % p.length][2]) { o.push([q[0], q[1], q[2]]); return; } const A = [q[0] - e.ux * t, q[1] - e.uz * t], C = [q[0] + f.ux * t, q[1] + f.uz * t]; for (let j = 0; j <= n; j++) { const k = j / n; o.push([lerp(lerp(A[0], q[0], k), lerp(q[0], C[0], k), k), lerp(lerp(A[1], q[1], k), lerp(q[1], C[1], k), k)]); } }); return o; }
-const middle = p => { let x = 0, z = 0; for (const q of p) { x += q[0] / p.length; z += q[1] / p.length; } return [x, z]; }, within = (p, x, z, by = 0) => sides(p).every(s => (x - s.a[0]) * s.n[0] + (z - s.a[1]) * s.n[1] < by);
+const middle = p => { let x = 0, z = 0; for (const q of p) { x += q[0] / p.length; z += q[1] / p.length; } return [x, z]; }, within = (p, x, z, by = 0) => sides(p).every(s => (x - s.a[0]) * s.n[0] + (z - s.a[1]) * s.n[1] < by), /* the same for any shape */ holds = (p, x, z) => { let k = false; p.forEach((a, i) => { const b = p[(i + 1) % p.length]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) k = !k; }); return k; };
 
 /* ---- houses ---- */
 /** A roof over a convex outline. The sides in `on` send slopes up, every place belongs to the lowest of them; `rise` says how high it is so far behind the edge: [[metres, height], …], flat behind the last. Gives back how high it is along every side without a slope. */
@@ -118,11 +120,13 @@ function tower(m, q, out) {
 /** Everything of the city that has a place: blocks, streets, gardens, parks, the river, sorted into cells of 256 m. */
 export function survey(net = buildCity()) {
   const blocks = [], fields = []; let now = null; const plan = furnish(net, undefined, { block: (face, along, block, hub) => blocks.push(now = { face, along, block: turned(block), hub, lots: [], yards: [] }), park: () => { now.park = true; }, yard: p => now.yards.push(p), field: (face, along, s) => { if (s > 5e4 && face.length < 60) fields.push({ face, along }); }, lot: (p, h, tone, seed) => now.lots.push({ p: turned(p.map(q => [q[0], q[1]])), h, tone, seed }) });
-  fill(net, blocks, fields); for (const b of blocks) if (!b.lots.length && !b.hub && !b.bare && !b.open) b.park = true; const cells = new Map(), cell = (x, z) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; if (!cells.has(k)) cells.set(k, { blocks: [], streets: [], fields: [], banks: [] }); return cells.get(k); };
-  blocks.forEach((b, i) => { b.no = i; b.curb ??= turned(inset(b.face, j => width(b.along[j]))); const [x, z] = middle(b.block); cell(x, z).blocks.push(b); }); fields.forEach((f, i) => { f.no = i; const [x, z] = middle(f.face); cell(x, z).fields.push(f); });
+  fill(net, blocks, fields); trim(net, blocks); for (const b of blocks) if (!b.lots.length && !b.hub && !b.bare && !b.open) b.park = true; const cells = new Map(), cell = (x, z) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; if (!cells.has(k)) cells.set(k, { blocks: [], streets: [], fields: [], banks: [] }); return cells.get(k); };
+  blocks.forEach((b, i) => { b.no = i; const [x, z] = middle(b.block); cell(x, z).blocks.push(b); }); fields.forEach((f, i) => { f.no = i; const [x, z] = middle(f.face); cell(x, z).fields.push(f); });
   const { ends, kind, xy, m } = net; for (let e = 0; e < m; e++) { const a = ends[e * 2], b = ends[e * 2 + 1]; cell((xy[a * 2] + xy[b * 2]) / 2, (xy[a * 2 + 1] + xy[b * 2 + 1]) / 2).streets.push(e); }
   const { p, half } = net.river, bridges = net.bridges.map(([a, b]) => [[xy[a * 2], xy[a * 2 + 1]], [xy[b * 2], xy[b * 2 + 1]]]); for (let i = 1; i < p.length; i++) cell((p[i - 1][0] + p[i][0]) / 2, (p[i - 1][1] + p[i][1]) / 2).banks.push(i);
-  return { net, blocks, fields, cells, plan, bridges, half };
+  /* what has been put up for the first trip home: booths belong to the block they stand before, all else to the ground it stands on */
+  const { list, bloom } = festive(net); for (const o of list) { const b = o.what === 'stall' ? blocks.find(b => holds(b.face, o.x, o.z)) : null, [x, z] = b ? middle(b.block) : [o.x, o.z]; (cell(x, z).feast ??= []).push(o); if (!o.what) for (const [k, c] of cells) { const [i, j] = k.split(',').map(Number), near = (v, i) => Math.abs(v / CELL - i - 0.5) < 1.5; if (near(x, i) && near(z, j) && c !== cell(x, z)) (c.feast ??= []).push({ ...o, lights: [], glows: [], posts: [] }); } /* trees may belong to the ground next door */ }
+  return { net, blocks, fields, cells, plan, bridges, half, bloom };
 }
 
 /** The ground the map has left bare gets its houses too, by the same rules, and a street that has gone through a house gets its way. */
@@ -132,6 +136,23 @@ function fill(net, blocks, fields) {
     if (area(face) > 5.2e4) { if (!wet(face)) fields.push({ face, along }); continue; } const by = more => { let o = face.map((p, i) => [p[0], p[1], i]); for (let i = 0; i < face.length && o.length > 2; i++) { const a = face[i], c = face[(i + 1) % face.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); if (l < 1) continue; const nx = (c[1] - a[1]) / l, nz = -(c[0] - a[0]) / l; o = clip(o, nx, nz, a[0] * nx + a[1] * nz - (along[i] < 0 ? 0 : width(along[i]) + more), i); } const n = o.length; return o.map((_, j) => { const q = o[n - 1 - j]; return [q[0], q[1], along[o[(2 * n - 2 - j) % n][2]] < 0 ? 1 : 0]; }); }, curb = by(0); if (curb.length < 3 || Math.abs(area(curb)) < 14) continue; const block = by(2.5), b = { face, along, curb, block, lots: [], yards: [] }; blocks.push(b);
     if (along.includes(-1)) b.open = turned(inset(face, i => (along[i] < 0 ? -14 : width(along[i]) + 2.5))); if (block.length < 3 || Math.abs(area(block)) < 230) { b.bare = true; if (block.length < 3) b.block = curb; continue; } if (roll() < 0.045 && !b.open) { b.park = true; continue; }
     const lots = [], tone = Math.floor(roll() * 90), busy = heart(...middle(face)); split(block, 1150 + roll() * 1300, lots, roll); for (const l of lots) { if (roll() < 0.07) { b.yards.push(l); continue; } const p = inset(l, 1.3 + roll() * 1.2); if (p.length < 3 || Math.abs(area(p)) < 90) continue; b.lots.push({ p: turned(p.map(q => [q[0], q[1]])), h: Math.round(8 + roll() ** 1.6 * 16 + busy * roll() ** 2 * 44 + (roll() < busy * 0.05 ? 34 + roll() * 34 : 0)), tone: tone + Math.floor(roll() * 100), seed: Math.floor(roll() * 255) }); } }
+}
+
+/** Where a lane leaves an avenue at a sharp angle, or a strip of ground is thinner than the avenue beside it, the next block would reach out into the road. Whatever lies there is taken away: pavement, gardens, houses. */
+function trim({ xy, ends, kind, m }, blocks) {
+  const G = 96, grid = new Map(), cells = (x0, x1, z0, z1, f) => { for (let i = Math.floor(x0 / G); i <= Math.floor(x1 / G); i++) for (let j = Math.floor(z0 / G); j <= Math.floor(z1 / G); j++) f(i * 4096 + j); };
+  for (let e = 0; e < m; e++) { if (kind[e] < 2) continue; const a = ends[e * 2] * 2, b = ends[e * 2 + 1] * 2, w = width(kind[e]); cells(Math.min(xy[a], xy[b]) - w, Math.max(xy[a], xy[b]) + w, Math.min(xy[a + 1], xy[b + 1]) - w, Math.max(xy[a + 1], xy[b + 1]) + w, k => { const l = grid.get(k); if (l) l.push(e); else grid.set(k, [e]); }); }
+  const wide = (x, z, near) => { for (const e of near) { const a = ends[e * 2] * 2, c = ends[e * 2 + 1] * 2, dx = xy[c] - xy[a], dz = xy[c + 1] - xy[a + 1], t = clamp(((x - xy[a]) * dx + (z - xy[a + 1]) * dz) / (dx * dx + dz * dz || 1), 0, 1); if (Math.hypot(x - xy[a] - dx * t, z - xy[a + 1] - dz * t) < width(kind[e]) + 0.05) return true; } return false; }, SAMPLES = [[1 / 3, 1 / 3], [0.1, 0.1], [0.8, 0.1], [0.1, 0.8], [0.45, 0.45], [0.45, 0.1], [0.1, 0.45]];
+  for (const b of blocks) {
+    b.curb ??= turned(inset(b.face, j => width(b.along[j]))); if (b.hub || b.curb.length < 3) continue; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of b.curb) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } const near = new Set(); cells(x0, x1, z0, z1, k => { for (const e of grid.get(k) ?? []) near.add(e); }); const [mx, mz] = middle(b.curb);
+    for (const e of near) {
+      const a = ends[e * 2] * 2, c = ends[e * 2 + 1] * 2, X = xy[a], Z = xy[a + 1], l = Math.hypot(xy[c] - X, xy[c + 1] - Z) || 1, ux = (xy[c] - X) / l, uz = (xy[c + 1] - Z) / l, to = (mz - Z) * ux - (mx - X) * uz < 0 ? -1 : 1, nx = -uz * to, nz = ux * to, line = X * nx + Z * nz + width(kind[e]); if (!b.curb.some(q => q[0] * nx + q[1] * nz < line - 0.25)) continue;
+      const over = clip(b.curb, nx, nz, line, 0); if (over.length < 3 || Math.abs(area(over)) < 1.5) continue; let all = 0, on = 0;      /* only what lies on the avenue, not what lies beyond its end */
+      for (let i = 2; i < over.length; i++) { const [p, q, r] = [over[0], over[i - 1], over[i]], s = Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); for (const [f, g] of SAMPLES) { all += s; if (wide(p[0] + (q[0] - p[0]) * f + (r[0] - p[0]) * g, p[1] + (q[1] - p[1]) * f + (r[1] - p[1]) * g, near)) on += s; } } if (on < all * 0.7) continue;
+      const cut = (p, more) => clip(p, -nx, -nz, -line - more, 0), curb = cut(b.curb, 0); if (curb.length < 3 || Math.abs(area(curb)) < 14) continue; const same = b.block === b.curb; b.curb = curb; const block = same ? curb : cut(b.block, 2.5); if (block.length > 2) b.block = block; if (b.open) { const o = cut(b.open, 2.5); if (o.length > 2) b.open = o; }
+      b.lots = b.lots.map(q => ({ ...q, p: cut(q.p, 3.8) })).filter(q => q.p.length > 2 && Math.abs(area(q.p)) > 90); b.yards = b.yards.map(p => cut(p, 2.5)).filter(p => p.length > 2);
+    }
+  }
 }
 
 /** How the houses of a lot are cut: rows of fronts along its longest street. */
@@ -148,10 +169,11 @@ function houses(b, lot, roll) {
 /** What stands in one cell, in three degrees: `far` only bodies; `near` houses, pavements, everything built; and lists of what is set up in front of them: `items`, lamps, lights. */
 export function build(city, key, level) {
   const c = city.cells.get(key); if (!c) return null; const m = new Mass(level ? 20000 : 3000), items = [], lights = [], glows = [], solids = [], posts = [];
-  if (!level) { for (const b of c.blocks) for (const l of b.lots) body(m, b, l); return { ...m.data, solids: null }; }
-  const roll = dice(1 + (chance(key.length, c.blocks[0]?.no ?? 7) % 2147480000)), add = (what, x, y, z, nx, nz, { s = 1, sx = 1, a = '#ffffff', b = '#ffffff', no = 0, sy = 1 } = {}) => { const A = rgb(a), C = rgb(b); items.push(NUMBER[what === 'tree' ? what + no : what], x, y, z, s, nz, nx, sx, sy, A[0] / 255, A[1] / 255, A[2] / 255, no, C[0] / 255, C[1] / 255, C[2] / 255, roll()); }, light = (x, z, r, c, k = 1, y = 4) => lights.push(x, z, r, c[0] * k, c[1] * k, c[2] * k, y), glow = (x, y, z, c, size, phase = roll()) => glows.push(x, y, z, c[0], c[1], c[2], size, phase), solid = p => { solids.push(p.length); for (const q of p) solids.push(q[0], q[1]); };
+  if (!level) { for (const b of c.blocks) for (const l of b.lots) body(m, b, l); for (const i of c.banks) shore(m, city, i); return { ...m.data, solids: null }; }
+  const roll = dice(1 + (chance(key.length, c.blocks[0]?.no ?? 7) % 2147480000)), add = (what, x, y, z, nx, nz, { s = 1, sx = 1, a = '#ffffff', b = '#ffffff', no = 0, sy = 1 } = {}) => { const A = rgb(a), C = rgb(b); items.push(NUMBER[what === 'tree' ? what + no : what], x, y, z, s, nz, nx, sx, sy, A[0] / 255, A[1] / 255, A[2] / 255, no, C[0] / 255, C[1] / 255, C[2] / 255, roll()); }, light = (x, z, r, c, k = 1, y = 4) => lights.push(x, z, r, c[0] * k, c[1] * k, c[2] * k, y), glow = (x, y, z, c, size, phase = roll()) => glows.push(x, y, z, c[0], c[1], c[2], size, phase), /* `low`: it is in the way, but one looks over it; 'hump': and whoever comes the right way drives up */ solid = (p, low = false) => { solids.push((low ? -1 : 1) * (p.length + (low === 'hump' ? 100 : 0))); for (const q of p) solids.push(q[0], q[1]); };
   const ctx = { m, roll, add, light, glow, solid, posts, city };
   for (const b of c.blocks) block(ctx, b); for (const f of c.fields) meadow(ctx, f.face, f.along, true); for (const e of c.streets) street(ctx, e); for (const i of c.banks) bank(ctx, i);
+  if (c.feast) feast(ctx, c.feast, items);
   return { ...m.data, ...sorted(items), lights: new Float32Array(lights), glows: new Float32Array(glows), solids: new Float32Array(solids), posts: new Float32Array(posts) };
 }
 const NUMBER = Object.fromEntries(THINGS.map((n, i) => [n, i])), BIN = 32, LONG = 17;
@@ -160,25 +182,71 @@ function sorted(list) {
   const n = list.length / LONG, key = Array.from({ length: n }, (_, i) => { const o = i * LONG, far = REACH[list[o]] > 130 ? 1 : 0; return [far, Math.floor(list[o + 1] / BIN), Math.floor(list[o + 3] / BIN), list[o], i]; }).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]), items = new Float32Array(n * LONG), bins = []; let last = null;
   key.forEach((k, j) => { const o = k[4] * LONG; for (let e = 0; e < LONG; e++) items[j * LONG + e] = list[o + e]; if (last && last[0] === k[0] && last[1] === k[1] && last[2] === k[2]) bins[bins.length - 2]++; else bins.push((k[1] + 0.5) * BIN, (k[2] + 0.5) * BIN, j, 1, k[0]); last = k; }); return { items, bins: new Float32Array(bins) };
 }
+/** What has been put up for one night, after everything else, so that nothing else changes. A booth gives way to a lamp, and trees and benches give way to a booth. */
+function feast({ add, light, glow, solid, posts }, list, items) {
+  const LAMP = NUMBER.lamp, near = (x, z, ux, uz, a, b, f) => { for (let i = 0; i < items.length; i += LONG) { if (!items[i + 4]) continue; const dx = items[i + 1] - x, dz = items[i + 3] - z; if (Math.abs(dx * ux + dz * uz) < a && Math.abs(dx * uz - dz * ux) < b) f(i); } };
+  for (const o of list) {
+    let { x, z } = o; const ux = o.nz, uz = -o.nx, base = items.length; if (o.what === 'stall') { const by = [0, 1.5, -1.5, 3, -3, 4.5, -4.5].find(d => { let free = true; near(x + ux * d, z + uz * d, ux, uz, 2.1, 1.7, i => { if (items[i] === LAMP || items[i] === NUMBER.stall) free = false; }); return free; }); if (by === undefined) continue; x += ux * by; z += uz * by; for (const l of [o.lights, o.glows]) for (const q of l) { q[0] += ux * by; q[l === o.lights ? 1 : 2] += uz * by; } }
+    if (o.clear) near(x, z, ux, uz, ...o.clear, i => { if (GIVES.has(items[i])) { const X = items[i + 1], Z = items[i + 3]; items[i + 4] = 0; for (let j = 0; j < posts.length; j += 3) if (Math.hypot(posts[j] - X, posts[j + 1] - Z) < 0.05) { posts.splice(j, 3); break; } } });
+    if (o.what) add(o.what, x, o.y, z, o.nx, o.nz, { s: o.big ?? 1, sx: o.sx, sy: o.sy ?? 1, a: o.a, b: o.b }); if (o.firm) { const [a, b] = o.firm; solid(turned([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([p, q]) => [x + ux * a * p + o.nx * b * q, z + uz * a * p + o.nz * b * q])), o.what === 'fence'); }
+    if (o.what === 'hump') { const { long, top, wide } = HUMP; solid(turned([[wide, long * 0.42], [wide, -top], [-wide, -top], [-wide, long * 0.42]].map(([p, q]) => [x + ux * p + o.nx * q, z + uz * p + o.nz * q])), 'hump'); }
+    for (const q of o.lights) light(...q); for (const q of o.glows) glow(...q); for (const q of o.posts) posts.push(...q);
+  } }
+const GIVES = new Set(['tree0', 'tree1', 'tree2', 'tree3', 'bench', 'tub', 'bin', 'cycle', 'post', 'column', 'bollard', 'crates', 'cafe', 'easel'].map(n => THINGS.indexOf(n)));
 /** From far away a lot is one body with a roof. */
 function body(m, b, { p, h, tone, seed }) {
   const o = h > 40 ? HIGH[seed % 4] : h > 20 ? GRAND[seed % 6] : OLD[(seed + tone) % 14], form = h > 40 ? 5 : o[6], storey = FORMS[form][8], F = Math.max(1, Math.round((h - 4.5) / storey)), H = 3.6 + F * storey + 0.3, q = { trim: o[2], shut: o[3], F, form, g: 3.6, seed: chance(seed + 1, b.no * 8) & 65535 };
   for (const e of sides(p)) { if (e.l < 1) continue; const bays = Math.max(1, Math.round(e.l / FORMS[form][9])); m.use(o[0], o[1], { seed }); m.front(q, { bays: Math.min(255, bays), wide: e.l / bays, ground: 2 }); m.wall(e.a, e.b, KERB, KERB + H, e.n, KERB); }
   m.use(o[4], o[5], { shine: 14 }); if (h > 40) { m.flat(p, KERB + H); return; } roof(m, p, () => true, o[4] === 'slate' ? [[0, 0], [1.42, 3.4], [4.6, 4.4]] : [[0, 0], [4.4, 3.8]], KERB + H, (f, y) => { m.use('concrete', '#6a6494'); m.flat(turned(f.map(v => [v[0], v[1]])), y); });
 }
+/** What is left of a block beside the junction she comes from, which stands there itself (home.js): two pieces, and between them nothing but a line. A side with a mark is no kerb, there the ground goes on. `by`: their gardens, so far behind the fronts of the houses. */
+function halves(b, by = null) {
+  const [cx, cz] = middle(b.face), sx = Math.sign(cx), sz = Math.sign(cz), X = Math.max(...b.curb.map(p => Math.abs(p[0]))), Z = Math.max(...b.curb.map(p => Math.abs(p[1]))), n = 8, on = (alongZ, i) => { const d = HALF + TAPER * i / n; return [side(d, coming(sx, sz, alongZ)), d]; }, row = Array.from({ length: n + 1 }, (_, i) => i), cut = Z - 14, wall = alongZ => Math.max(15, side(HALF, coming(sx, sz, alongZ)) + FRONT) + by, x1 = X - 2.5 - by, z1 = Z - 2.5 - by;
+  const way = p => { const q = p.map(([x, z, open]) => [x * sx, z * sz, open ? 1 : 0]), k = q.length; return area(q) > 0 ? q.map((_, j) => { const v = q[k - 1 - j]; return [v[0], v[1], q[(2 * k - 2 - j) % k][2]]; }) : q; };
+  if (by !== null) return [way([[HALF, HALF, 1], [wall(true), HALF], [wall(true), z1], [x1, z1], [x1, cut, 1]]), way([[HALF, HALF, 1], [x1, cut], [x1, wall(false)], [HALF, wall(false), 1]])];
+  return [way([[HALF, HALF, 1], ...row.map(i => on(true, i)), [side(1e3, true), Z], [X, Z], [X, cut, 1]]), way([[HALF, HALF, 1], [X, cut], [X, side(1e3, true)], ...row.map(i => on(false, n - i)).map(([z, x]) => [x, z]).map((p, i) => (i === n ? [...p, 1] : p))])];
+}
+/** The houses beside it stand back as far as its own do, and the four where it stands itself are not there. */
+function neighbours(b) {
+  const [cx, cz] = middle(b.face), sx = Math.sign(cx), sz = Math.sign(cz), front = (l, e) => { const d = Math.min(...l.p.map(p => Math.abs(p[1 - e]))), f = side(d, coming(sx, sz, e === 0)) + FRONT; return d < HALF + TAPER ? Math.max(15, f) : 15; };
+  return b.lots.filter(l => l.tone < 200).map(l => { const x = front(l, 0), z = front(l, 1); let p = l.p.map(q => [q[0], q[1], 0]); p = clip(p, -sx, 0, -x, 0); p = clip(p, 0, -sz, -z, 0); const far = 400, open = turned([[x - 1.5, z - 1.5], [far, z - 1.5], [far, far], [x - 1.5, far]].map(q => [q[0] * sx, q[1] * sz])); return { ...l, p: turned(p.map(q => [q[0], q[1]])), open }; });
+}
+/** Kerb and pavement. */
+function pave(m, curb) {
+  const edge = rounded(curb, 5.5), rim = grow(edge, i => (edge[i][2] ? 0 : -0.32)); m.use('stone', '#b9aec2', { shine: 10 }); const E = sides(edge), I = sides(rim); E.forEach((e, i) => { if (edge[i][2]) return; m.wall(e.a, e.b, -0.03, KERB, e.n, 0); m.band([e.a, e.b], [I[i].a, I[i].b], KERB, KERB, [0, 1, 0]); }); m.use('paving', '#a79db8', { mat: 17, shine: 14 }); m.flat(rim, KERB);
+}
+/** The gardens behind the houses, and the wall around them; `open(i)`: on that side there is none. */
+function garden({ m, solid }, b, inner, lawn, open = () => false) {
+  if (lawn.length > 2) { m.use('grass', '#6f8f62', { mat: 18 }); m.flat(lawn, KERB + 0.02); }
+  const brick = b.no % 3 === 0, high = 2.5 + (b.no % 4) * 0.12; sides(inner).forEach((e, i) => { if (open(i)) return; m.use(brick ? 'brick' : 'plaster', brick ? '#a4604f' : '#d8c8c8', { seed: b.no & 63 }); m.wall(e.a, e.b, KERB, KERB + high, e.n, KERB); const o = [e.n[0] * 0.06, e.n[1] * 0.06], k = [-e.n[0] * 0.36, -e.n[1] * 0.36]; m.use('stone', '#d9cdd2'); const A = [e.a[0] + o[0], e.a[1] + o[1]], C = [e.b[0] + o[0], e.b[1] + o[1]]; m.wall(A, C, KERB + high, KERB + high + 0.13, e.n, 0); m.band([A, C], [[e.a[0] + k[0], e.a[1] + k[1]], [e.b[0] + k[0], e.b[1] + k[1]]], KERB + high + 0.13, KERB + high + 0.13, [0, 1, 0]); }); solid(inner);
+}
 /** A block with everything on it. */
 function block(ctx, b) {
-  const { m, roll, add, light, glow, solid } = ctx; if (b.curb.length < 3) return; const edge = rounded(b.curb, 5.5), rim = grow(edge, i => (edge[i][2] ? 0 : -0.32));
-  m.use('stone', '#b9aec2', { shine: 10 }); const E = sides(edge), I = sides(rim); E.forEach((e, i) => { if (edge[i][2]) return; m.wall(e.a, e.b, -0.03, KERB, e.n, 0); m.band([e.a, e.b], [I[i].a, I[i].b], KERB, KERB, [0, 1, 0]); }); m.use('paving', '#a79db8', { mat: 17, shine: 14 }); m.flat(rim, KERB);
+  const { m, roll, add, solid } = ctx; if (b.curb.length < 3) return; const built = (lots, own = b) => { const hang = facade(ctx, b); for (const l of lots) { solid(l.p); for (const q of houses(l.open ? { ...own, open: l.open } : own, l, roll)) (q.tall ? tower : house)(m, q, hang); } };
+  if (b.hub) { const lawns = halves(b, WALL - 1.1), beds = halves(b, WALL - 0.7); halves(b).forEach((curb, i) => { pave(m, curb); garden(ctx, b, lawns[i], beds[i], k => lawns[i][k][2]); verge(ctx, { ...b, curb }); }); built(neighbours(b)); entrance(ctx, b); return; }
+  pave(m, b.curb);
   if (b.park) meadow(ctx, b.curb, null, false); else if (b.bare) isle(ctx, b); else {
-    const inner = turned(inset(b.block, WALL)); if (inner.length > 2) {
-      const lawn = inset(b.block, WALL + 0.4); if (lawn.length > 2) { m.use('grass', '#6f8f62', { mat: 18 }); m.flat(turned(lawn), KERB + 0.02); }
-      const brick = b.no % 3 === 0, high = 2.5 + (b.no % 4) * 0.12; for (const e of sides(inner)) { m.use(brick ? 'brick' : 'plaster', brick ? '#a4604f' : '#d8c8c8', { seed: b.no & 63 }); m.wall(e.a, e.b, KERB, KERB + high, e.n, KERB); const o = [e.n[0] * 0.06, e.n[1] * 0.06], k = [-e.n[0] * 0.36, -e.n[1] * 0.36]; m.use('stone', '#d9cdd2'); const A = [e.a[0] + o[0], e.a[1] + o[1]], C = [e.b[0] + o[0], e.b[1] + o[1]]; m.wall(A, C, KERB + high, KERB + high + 0.13, e.n, 0); m.band([A, C], [[e.a[0] + k[0], e.a[1] + k[1]], [e.b[0] + k[0], e.b[1] + k[1]]], KERB + high + 0.13, KERB + high + 0.13, [0, 1, 0]); } solid(inner); }
+    const inner = turned(inset(b.block, WALL)); if (inner.length > 2) garden(ctx, b, inner, turned(inset(b.block, WALL + 0.4)));
     for (const y of b.yards) { const [x, z] = middle(y), n = 2 + Math.floor(roll() * 3); for (let i = 0; i < n; i++) { const a = roll() * TAU, r = 3 + roll() * 6, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (within(turned(y.map(q => [q[0], q[1]])), X, Z, -3.4)) add('tree', X, KERB, Z, 0, 1, { s: 0.9 + roll() * 0.5, no: Math.floor(roll() * 3) }); } }
-    const hang = facade(ctx, b); for (const l of b.lots) { solid(l.p); for (const q of houses(b, l, roll)) (q.tall ? tower : house)(m, q, hang); }
+    built(b.lots);
   }
   verge(ctx, b);
 }
+/** Lamps and trees where the avenue widens towards the junction, and what is in the way in its streets. */
+function entrance(ctx, b) {
+  const { add, solid } = ctx, [cx, cz] = middle(b.face), sx = Math.sign(cx), sz = Math.sign(cz); for (const alongZ of [true, false]) { const put = (d, by) => { const w = side(d, coming(sx, sz, alongZ)) + by; return alongZ ? [w * sx, d * sz] : [d * sx, w * sz]; }, n = alongZ ? [-sx, 0] : [0, -sz]; lampAt(ctx, ...put(53, 0.85), n); for (const d of [46, 59.5, 66]) { const [x, z] = put(d, 1.35); add('tree', x, KERB, z, ...n, { s: 1.04 + 0.03 * (d % 5), no: 0 }); ctx.posts.push(x, z, 0.24); } }
+  fences(ctx, sx, sz); if (sx > 0 && sz > 0) for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const [a, c] = RAIL, w = 0.27, p = x ? [[a, -w], [c, -w], [c, w], [a, w]].map(([u, v]) => [u * x, v]) : [[-w, a], [w, a], [w, c], [-w, c]].map(([u, v]) => [u, v * z]); solid(turned(p)); }
+}
+/** Fences all round the pavements of the junction, for whoever watches the race; nobody gets behind them with a car. `CLOTHS`: what hangs on them, one after the other. */
+const CLOTHS = ['#5b4a9c', '#e2a33a', '#c8506f', '#2f7f86'];
+function fences({ add, solid }, sx, sz) {
+  const end = HALF + 0.3, line = kerb(sx, sz, end, 0.6, 0.33), cum = [0]; for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1])); const L = cum.at(-1), at = s => { let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1]); return [0, 1].map(e => line[i - 1][e] + (line[i][e] - line[i - 1][e]) * t); };
+  const put = (what, a, b, i, long, by = 0) => { const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2, l = Math.hypot(b[0] - a[0], b[1] - a[1]); let n = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; if (n[0] * (sx * end - x) + n[1] * (sz * end - z) > 0) n = [-n[0], -n[1]]; add(what, x - n[0] * by, KERB, z - n[1] * by, n[0], n[1], { sx: l / long, a: CLOTHS[i % 4], b: i % 4 === 1 ? '#5b4a9c' : '#ffe9c0' }); };
+  const n = Math.round(L / 2); for (let i = 0; i < n; i++) put('fence', at(i * L / n), at((i + 1) * L / n), i, 2); for (const [p, e] of [[line[0], 0], [line.at(-1), 1]]) for (let i = 0; i < 2; i++) { const q = j => (e ? [p[0], p[1] + sz * 1.95 * j] : [p[0] + sx * 1.95 * j, p[1]]), a = q(i), b = q(i + 1), l = Math.hypot(b[0] - a[0], b[1] - a[1]), N = e ? [sx, 0] : [0, sz]; add('fence', (a[0] + b[0]) / 2, KERB, (a[1] + b[1]) / 2, N[0], N[1], { sx: l / 2, a: CLOTHS[(i + 1) % 4], b: '#ffe9c0' }); }
+  const f = side(0, coming(sx, sz, true)) + BEND, g = side(0, coming(sx, sz, false)) + BEND; for (const [from, alongZ] of [[g, true], [f, false]]) { const l = end - 0.6 - from, m = Math.floor(l / 6), w = side(0, coming(sx, sz, alongZ)) + 0.40; for (let i = 0; i < m; i++) { const p = d => (alongZ ? [w * sx, d * sz] : [d * sx, w * sz]); put('bunting', p(from + i * l / m), p(from + (i + 1) * l / m), i + 1, 6); } }
+  solid(turned([...kerb(sx, sz, end, 1.2, 0.24), [end * sx, end * sz]]), true); solid(turned([...kerb(sx, sz, end, 1.2, 5.3), [end * sx, end * sz]])); }
+/** A lamp with its light; `n` points to the street. */
+function lampAt({ add, light, glow, posts }, x, z, n) { add('lamp', x, KERB, z, n[0], n[1]); posts.push(x, z, 0.2); const X = x + n[0] * 1.72, Z = z + n[1] * 1.72; glow(X, KERB + 6.86, Z, [1, 0.76, 0.42], 1); light(X, Z, 15, [1, 0.70, 0.36], 0.95, 6.8); }
 /** Too small for a house: a tree with a bench under it, or a column, or only a lamp. */
 function isle(ctx, b) {
   const { roll, add, light, glow, posts } = ctx, [x, z] = middle(b.curb), room = Math.min(...sides(b.curb).map(e => (e.a[0] - x) * e.n[0] + (e.a[1] - z) * e.n[1])), a = roll() * TAU, nx = Math.cos(a), nz = Math.sin(a); if (room < 1.1) return;
@@ -203,17 +271,22 @@ function facade(ctx, b) {
 
 /** Along the edge of the pavement: lamps, trees, and what else stands about in a street. */
 function verge(ctx, b) {
-  const { roll, add, light, glow, posts } = ctx, S = sides(b.curb), lit = [[], [], []]; S.forEach(e => {
-    if (e.l < 14) return; const mid = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]; let kind = 0, near = 1e9; b.face.forEach((p, i) => { const q = b.face[(i + 1) % b.face.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / l, uz = (q[1] - p[1]) / l, t = clamp((mid[0] - p[0]) * ux + (mid[1] - p[1]) * uz, 0, l), d = Math.hypot(mid[0] - p[0] - ux * t, mid[1] - p[1] - uz * t); if (d < near) { near = d; kind = b.along[i]; } }); if (kind < 0) return;
+  const { roll, add, light, glow, posts } = ctx, S = sides(b.curb); S.forEach((e, no) => {
+    if (e.l < 14 || b.curb[no][2]) return; const mid = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]; let kind = 0, near = 1e9; b.face.forEach((p, i) => { const q = b.face[(i + 1) % b.face.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / l, uz = (q[1] - p[1]) / l, t = clamp((mid[0] - p[0]) * ux + (mid[1] - p[1]) * uz, 0, l), d = Math.hypot(mid[0] - p[0] - ux * t, mid[1] - p[1] - uz * t); if (d < near) { near = d; kind = b.along[i]; } }); if (kind < 0) return;
     const L = e.l - 13, at = (u, d) => [e.a[0] + e.ux * u - e.n[0] * d, e.a[1] + e.uz * u - e.n[1] * d]; if (!kind) { lane(e, at, L); return; }
     const gap = kind > 1 ? 25 : 29, n = Math.max(1, Math.round(L / gap)), step = L / n; for (let i = 0; i <= n; i++) { const [x, z] = at(6.5 + i * step, 0.85); add('lamp', x, KERB, z, e.n[0], e.n[1]); posts.push(x, z, 0.2); const [X, Z] = [x + e.n[0] * 1.72, z + e.n[1] * 1.72]; glow(X, KERB + 6.86, Z, [1, 0.76, 0.42], 1); light(X, Z, 15, [1, 0.70, 0.36], 0.95, 6.8); }
-    const green = kind > 1 || b.no % 3 === 0, sort = b.no % 5 === 0 ? 1 : b.no % 7 === 0 ? 2 : 0; for (let i = 0; i < n; i++) { const u0 = 6.5 + i * step, k = kind > 1 ? 2 : 1; if (green) for (let j = 0; j < k; j++) { const [x, z] = at(u0 + step * (j + 0.5) / k + (k > 1 ? (j ? 2.2 : -2.2) : 0), 1.35); add('tree', x, KERB, z, e.n[0], e.n[1], { s: 0.98 + roll() * 0.26, no: sort }); posts.push(x, z, 0.24); }
+    const green = kind > 1 || b.no % 3 === 0, sort = b.no % 5 === 0 ? 1 : b.no % 7 === 0 ? 2 : 0; for (let i = 0; i < n; i++) { const u0 = 6.5 + i * step, k = kind > 1 ? 2 : 1; if (green) for (let j = 0; j < k; j++) { const [x, z] = at(u0 + step * (j + 0.5) / k + (k > 1 ? (j ? 2.2 : -2.2) : 0), 1.35); add('tree', x, KERB, z, e.n[0], e.n[1], { s: 0.98 + roll() * 0.26, no: ctx.city.bloom?.(x, z) ? 3 : sort }); posts.push(x, z, 0.24); }
       const u = u0 + step * (green && k === 1 ? 0.2 : 0.5), r = roll(), [x, z] = at(u, 0.95); if (r < 0.20) add('bench', ...spot(x, z), -e.n[0], -e.n[1]); else if (r < 0.30) add('column', ...spot(...at(u, 1.3)), e.n[0], e.n[1], { no: Math.floor(roll() * 3) }), posts.push(...at(u, 1.3), 0.7); else if (r < 0.38) add('post', ...spot(x, z), -e.n[0], -e.n[1]); else if (r < 0.52) add('cycle', ...spot(x, z), e.n[0] * 0.3 + e.ux, e.n[1] * 0.3 + e.uz, { b: ['#b83f3a', '#34458c', '#4f7f68', '#d9993f'][Math.floor(roll() * 4)] }); else if (r < 0.70) add('tub', ...spot(x, z), e.n[0], e.n[1]); if (roll() < 0.3) add('bin', ...spot(...at(u0 + 1.4, 0.8)), e.n[0], e.n[1]); }
   }); function spot(x, z) { return [x, KERB, z]; }
   /** In the lanes nothing stands in the way but a few posts. */
   function lane(e, at, L) { const n = Math.floor(L / 9); for (let i = 0; i < n; i++) if (roll() < 0.5) { const [x, z] = at(7 + i * 9 + roll() * 3, 0.5); add('bollard', x, KERB, z, e.n[0], e.n[1]); } if (roll() < 0.4) { const [x, z] = at(8 + roll() * L, 0.9); add(roll() < 0.5 ? 'tub' : 'cycle', x, KERB, z, e.ux, e.uz, { b: '#4f7f68' }); } }
 }
 /** Lamps that hang over the lanes, and strings of small lights between the houses. */
+/** And the banks are a wall with a bright edge, or there would be nothing at all between the water and the town behind it. */
+function shore(m, { net, half }, i) {
+  const { p } = net.river, at = (j, off) => { const a = p[Math.max(0, j - 1)], b = p[Math.min(p.length - 1, j + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[j][0] - (b[1] - a[1]) / l * off, p[j][1] + (b[0] - a[0]) / l * off]; };
+  for (const w of [1, -1]) { const a = at(i - 1, w * half[i - 1]), b = at(i, w * half[i]), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [(b[1] - a[1]) / l * w, -(b[0] - a[0]) / l * w], [r, q] = w > 0 ? [b, a] : [a, b]; m.use('stone', '#8f86a8', { shine: 10 }); m.wall(r, q, -4.4, KERB, n, 0); m.use('stone', '#b9aec2', { shine: 10 }); m.wall(r, q, KERB, KERB + 0.95, n, 0); m.wall(q, r, KERB, KERB + 0.95, [-n[0], -n[1]], 0); }
+}
 function street(ctx, e) {
   const { net } = ctx.city, { ends, kind, xy } = net, { roll, add, light, glow } = ctx, a = ends[e * 2] * 2, b = ends[e * 2 + 1] * 2, A = [xy[a], xy[a + 1]], l = Math.hypot(xy[b] - A[0], xy[b + 1] - A[1]); if (kind[e] === 3) { bridge(ctx, A, [xy[b], xy[b + 1]], l); return; } if (kind[e] || l < 30) return; const ux = (xy[b] - A[0]) / l, uz = (xy[b + 1] - A[1]) / l, n = Math.max(1, Math.round((l - 24) / 24)), gay = chance(e, 5) % 3 === 0; for (let i = 0; i < n; i++) { const u = 12 + (l - 24) * (i + 0.5) / n, x = A[0] + ux * u, z = A[1] + uz * u; add('wire', x, 0, z, ux, uz); glow(x, 6.35, z, [1, 0.76, 0.42], 0.8); light(x, z, 13, [1, 0.70, 0.36], 0.9, 6.2); if (gay) for (const d of [-7.5, 7.5]) { const X = x + ux * d, Z = z + uz * d; add('garland', X, 0, Z, ux, uz, { no: i & 1 }); light(X, Z, 7, [1, 0.62, 0.40], 0.32, 6); } }
 }

@@ -21,6 +21,8 @@ const TREES = [
 ];
 const GROVE = [[-20.9, 24.2, 'green', 0.84, 'broad'], [-28.3, 24.4, 'gold', 0.86], [-33.6, 23.2, 'lime', 0.72, 'slim'], [-38.8, 24.6, 'gold', 0.80, 'slim'], [-28.0, 31.0, 'lime', 0.66], [-34.2, 32.0, 'plum', 0.80, 'broad'], [-31.6, 36.4, 'green', 0.92, 'plane'], [-28.4, 37.6, 'gold', 0.70, 'slim'], [-19.0, 28.0, 'deep', 0.70], [-18.9, 33.8, 'plum', 0.66]];
 const YARDS = [[36.6, 20.1, 'green', 0.9], [36.0, 25.7, 'gold', 0.86], [37.0, 31.1, 'green', 0.92], [36.2, 36.7, 'lime', 0.96], [35.4, -37.4, 'green', 0.95], [22.0, -38.0, 'gold', 0.9], [-17.8, -36.0, 'green', 0.9]];
+/** Every tree on this side of the houses: where it stands, how large it is, what colour. */
+export const STEMS = [...TREES, ...GROVE, ...YARDS, [-36.4, 28.6, 'lime', 1], [-38.6, 38.6, 'deep', 0.95], [-37.2, 33.6, 'deep', 0.72]].map(([x, z, kind, s]) => ({ x, z, kind, s }));
 
 /** What the shops put out on the pavement; the frame is the wall's, the way in is free. */
 export function display(k, g, P, T, roll) {

@@ -1,6 +1,9 @@
-// Our car in her own hands, here on the island. It drives as it does in the race, only more gently, for the island is small: a kerb is nothing, everything else is in the way, people step aside, the other cars
-// wait for her. Where it goes neither forwards nor backwards any more it hops, and over the edge of the world it falls through the clouds and out of the sky again. When she has gone it leaps back to its line.
+// Our car in her own hands, here on the island. It drives as it does in the race, only more gently, for the island is small: a kerb is nothing, what stands is in the way, people run aside, the other cars wait for
+// her, and are pushed about when she does not wait for them (strays.js). Where it goes neither forwards nor backwards any more magic lifts it out, and over the edge of the world it falls through the clouds and out
+// of the sky again. When she has gone it leaps back to its line.
 import { createCar, createGround, LONG, WIDE } from '../race/motor.js';
+import { createStrays } from './strays.js';
+import { createShaken } from './shaken.js';
 
 const GENTLE = { top: 12.5, flash: 12.5, pull: 0.40, turns: 0.78, back: 5, skid: 5.5 }, STEP = 0.24, HOME = 1.14;      // how the engine of motor.js is held back; what is too high for the wheels, in metres; seconds back to the line
 const SINK = -30, HIGH = 40, PULL = 18, DROP = 21;                 // how deep it falls out of the world, how high above it it comes in again, and how fast
@@ -15,12 +18,12 @@ const ROUND = Array.from({ length: 12 }, (_, i) => [Math.cos(i * TAU / 12), Math
 export function createWheel({ T, land, sizes }) {
   const none = createGround(new Map(), []), q = {}, w = {}, boxes = [], good = { x: 0, z: 0, yaw: 0 }; let free = false, held = 0, home = null, hop = null, fall = null, crumbs = [], tried = [0, 0], anchor = [0, 0], slope = 0, rise = 0, news = [];
   /** Nothing there but sky, or the rock below the rim. */
-  const sky = (x, z) => { const v = land.space(x, z, car.y, STEP, 0.6, 0.05, w); return !!v && v.base < car.y - 0.5; };
+  const sky = (x, z, y = car.y) => { const v = land.space(x, z, y, STEP, 0.6, 0.05, w); return !!v && v.base < y - 0.5; };
   /** What presses on a circle: [nx, nz, how deep], or null. The edge of the island does not. */
-  const press = (x, z, r) => {
-    const g = land.at(x, z, car.y, q), there = g && Math.abs(g.y - car.y) <= STEP; if (there && g.free >= r) return null;
-    if (Math.max(Math.abs(x), Math.abs(z)) > 37 && (sky(x, z) || ROUND.some(([c, s], i) => i % 3 === 0 && sky(x + c * (r + 0.4), z + s * (r + 0.4))))) {      /* by the edge: only what really stands there */
-      let nx = 0, nz = 0, most = 0; for (const [c, s] of ROUND) for (const k of [0.3, 0.65, 1]) { const X = x + c * r * k, Z = z + s * r * k, v = land.space(X, Z, car.y, STEP, 0.6, 0.05, w); if (v && v.base <= car.y + STEP) continue; const d = r * (1 - k) + 0.05; nx -= c * d; nz -= s * d; most = Math.max(most, d); break; } const l = Math.hypot(nx, nz); return most && l > 1e-3 ? [nx / l, nz / l, most] : null; }
+  const press = (x, z, r, level = car.y) => {
+    const g = land.at(x, z, level, q), there = g && Math.abs(g.y - level) <= STEP; if (there && g.free >= r) return null;
+    if (Math.max(Math.abs(x), Math.abs(z)) > 37 && (sky(x, z, level) || ROUND.some(([c, s], i) => i % 3 === 0 && sky(x + c * (r + 0.4), z + s * (r + 0.4), level)))) {      /* by the edge: only what really stands there */
+      let nx = 0, nz = 0, most = 0; for (const [c, s] of ROUND) for (const k of [0.3, 0.65, 1]) { const X = x + c * r * k, Z = z + s * r * k, v = land.space(X, Z, level, STEP, 0.6, 0.05, w); if (v && v.base <= level + STEP) continue; const d = r * (1 - k) + 0.05; nx -= c * d; nz -= s * d; most = Math.max(most, d); break; } const l = Math.hypot(nx, nz); return most && l > 1e-3 ? [nx / l, nz / l, most] : null; }
     if (!there) return [0, 0, 1]; const l = Math.hypot(g.gx, g.gz); return l < 0.12 ? [0, 0, r - g.free] : [g.gx / l, g.gz / l, Math.min(0.4, (r - g.free) / Math.max(l, 0.6))]; };
   /** Out of whatever the car stands in: [nx, nz, how far], as motor.js wants it. Inside of something it goes back to where it was a moment ago. */
   const clash = (x, z, c, s, L, W, others) => {
@@ -40,15 +43,18 @@ export function createWheel({ T, land, sizes }) {
   const fits = (x, z, yaw) => { const c = Math.cos(yaw), s = Math.sin(yaw); return RINGS.every(([a, b, r]) => { const g = land.at(x + c * a + s * b, z - s * a + c * b, car.y, q); return g && g.free > r + 0.06 && Math.abs(g.y - car.y) < STEP; }) && !none.clash(x, z, c, s, LONG + 0.2, WIDE + 0.2, boxes); };
   const car = createCar({ clash, post: () => null }, floor, GENTLE);
   /** Whoever else stands or drives close by, as boxes. */
-  const others = () => { boxes.length = 0; for (const o of T.cars) { if (o === T.ego || o.x === undefined || Math.abs(o.x - car.x) + Math.abs(o.z - car.z) > 16) continue; const [L, W] = sizes[o.body] ?? sizes.sedan, { x, z, c, n: s } = o; boxes.push({ p: [[x + c * L + s * W, z - s * L + c * W], [x + c * L - s * W, z - s * L - c * W], [x - c * L - s * W, z + s * L - c * W], [x - c * L + s * W, z + s * L + c * W]], n: [[s, c], [c, -s], [-s, -c], [-c, s]], car: o }); } return boxes; };
+  const others = () => { boxes.length = 0; for (const o of T.cars) if (o !== T.ego && o.x !== undefined && Math.abs(o.x - car.x) + Math.abs(o.z - car.z) < 18) boxes.push(strays.outline(o)); return boxes; };
+  const place = (x, z, y = car.y) => { const g = land.at(x, z, y, q); return !!g && g.free > 0.24 && Math.abs(g.y - y) < 0.4; }, under = (x, z, y) => { const g = land.at(x, z, y, q); return g && Math.abs(g.y - y) < 0.4 ? g.y : y; }, trees = createShaken(under), strays = createStrays(T, { press, floor: under, room: (x, z) => place(x, z, 0.1), sizes }); T.wild = strays; boxes.press = (car, dt) => strays.press(car, dt, boxes);
   /** What the others on the island see of it. */
-  const pose = { x: 0, y: 0, z: 0, c: 1, n: 0, v: 0, brake: 1, tilt: 0, L: LONG, W: WIDE, room: (x, z) => { const g = land.at(x, z, car.y, q); return !!g && g.free > 0.24 && Math.abs(g.y - car.y) < 0.4; } };
+  const pose = { x: 0, y: 0, z: 0, c: 1, n: 0, v: 0, brake: 1, tilt: 0, L: LONG, W: WIDE, room: (x, z) => place(x, z) };
   const show = (y = car.y + car.height, tilt = slope + car.pitch) => { Object.assign(pose, { x: car.x, y, z: car.z, c: Math.cos(car.yaw), n: Math.sin(car.yaw), v: car.speed, tilt }); T.free = pose; };
+  /** Somebody on foot whom the car, as it stands now, would touch. */
+  const upon = p => { const X = p.X - car.x, Z = p.Z - car.z, c = Math.cos(car.yaw), s = Math.sin(car.yaw); return Math.abs(X * c - Z * s) < LONG + 0.07 && Math.abs(X * s + Z * c) < WIDE + 0.07; };
   const settle = () => { tried = [0, 0]; anchor = [car.x, car.z]; Object.assign(good, { x: car.x, z: car.z, yaw: car.yaw }); held = 0; };
 
   /** A hop to where it still had room, or wherever there is some. */
   function hops(dt) {
-    if (!hop) { let to = crumbs.findLast(p => Math.hypot(p[0] - car.x, p[1] - car.z) > 1.5 && fits(...p)); for (let r = 1.5; r < 12 && !to; r += 0.75) for (let i = 0; i < 16 && !to; i++) { const p = [car.x + r * Math.cos(i * TAU / 16), car.z + r * Math.sin(i * TAU / 16)]; for (const a of [0, 0.5, -0.5, 1, -1, 1.57]) if (!to && fits(...p, car.yaw + a)) to = [...p, near(car.yaw + a)]; } tried = [0, 0]; if (!to) return; hop = { from: [car.x, car.z, car.yaw], to, t: 0, high: 1 + 0.22 * Math.hypot(to[0] - car.x, to[1] - car.z) }; news.push('boing'); }
+    if (!hop) { let to = crumbs.findLast(p => Math.hypot(p[0] - car.x, p[1] - car.z) > 1.5 && fits(...p)); for (let r = 1.5; r < 12 && !to; r += 0.75) for (let i = 0; i < 16 && !to; i++) { const p = [car.x + r * Math.cos(i * TAU / 16), car.z + r * Math.sin(i * TAU / 16)]; for (const a of [0, 0.5, -0.5, 1, -1, 1.57]) if (!to && fits(...p, car.yaw + a)) to = [...p, near(car.yaw + a)]; } tried = [0, 0]; if (!to) return; hop = { from: [car.x, car.z, car.yaw], to, t: 0, high: 1 + 0.22 * Math.hypot(to[0] - car.x, to[1] - car.z) }; news.push('lift'); }
     hop.t += dt / 0.62; const k = Math.min(1, hop.t), u = soft(k), { from, to, high } = hop; car.x = mix(from[0], to[0], u); car.z = mix(from[1], to[1], u); car.yaw = near(from[2] + near(to[2] - from[2]) * u); car.vx = car.vz = car.speed = car.spin = 0; show(car.y + high * 4 * k * (1 - k)); pose.brake = 1; if (k >= 1) { hop = null; settle(); car.jolt = 0.4; } }
   /** Over the edge: first it tips over it, then it falls, and it comes in again high above the middle of the junction. */
   function falls(dt) {
@@ -60,14 +66,17 @@ export function createWheel({ T, land, sizes }) {
     car.speed = 0; show(car.y, f.tilt * f.way); pose.brake = 0; }
 
   return {
-    car, pose, /** What has happened to it since the last time somebody asked. */ get news() { const n = news; news = []; return n; }, /** In the air: hopping; falling. */ get hops() { return !!hop; }, get falls() { return fall ? { tilt: fall.tilt * fall.way, high: fall.high } : null; },
+    car, pose, /** The leaves that come down, and the tree that shakes. */ trees, /** What has happened to it since the last time somebody asked. */ get news() { const n = news; news = []; return n; }, /** In the air: hopping; falling. */ get hops() { return !!hop; }, get falls() { return fall ? { tilt: fall.tilt * fall.way, high: fall.high } : null; },
     /** For tests: how deep it stands in what. */ get deep() { return [deep(), held, RINGS.map(([a, b, r]) => press(car.x + Math.cos(car.yaw) * a + Math.sin(car.yaw) * b, car.z - Math.sin(car.yaw) * a + Math.cos(car.yaw) * b, r)?.map(v => +v.toFixed(2)) ?? 0)]; }, /** Whether the car has left its line. */ get free() { return free; },
     /** She drives, or lets it roll out: gas and steer −1 … 1 (left is plus), slide. Gives how far the car has turned round. */
     step(dt, hands) {
       const e = T.ego; if (!e || e.x === undefined) return 0; if (!free) { if (!hands.gas) return 0; free = true; home = hop = fall = null; crumbs = []; news = []; car.y = slope = rise = 0; car.put(e.x, e.z, Math.atan2(e.n, e.c)); settle(); }
-      const was = car.yaw; others(); if (hop) { hops(dt); return near(car.yaw - was); } if (fall) { falls(dt); return near(car.yaw - was); }
+      const was = car.yaw; others(); trees.step(dt); if (hop) { hops(dt); return near(car.yaw - was); } if (fall) { falls(dt); return near(car.yaw - was); }
       const ahead = T.ahead?.(pose) ?? 9; let { gas } = hands; if (ahead < 0.5 + car.speed ** 2 / 22 && car.speed > 0.4) gas = -1; else if (ahead < 0.5 && gas > 0) gas = 0;      // for somebody who cannot get out of the way she brakes
-      car.step(dt, { gas, steer: hands.steer, slide: !!hands.slide, boost: false }, boxes); hold(); if (Math.max(Math.abs(car.x), Math.abs(car.z)) > 38 && sky(car.x, car.z)) { falls(dt); return near(car.yaw - was); }
+      const x0 = car.x, z0 = car.z, by = T.people.filter(p => p.X !== undefined && !p.stay && !p.home && Math.abs(p.X - x0) + Math.abs(p.Z - z0) < 6 && !upon(p));
+      car.step(dt, { gas, steer: hands.steer, slide: !!hands.slide, boost: false }, boxes); for (const h of car.hits) if (!h.what.car) h.tree = trees.struck(car.x, car.z, -h.nx, -h.nz, h.hard);
+      if (by.some(upon)) { car.yaw = was; car.spin = 0; if (by.some(upon)) { car.x = x0; car.z = z0; car.vx *= 0.2; car.vz *= 0.2; car.speed *= 0.2; } }      // its tail swings out, or something pushes it: never over anybody's feet
+      hold(); if (Math.max(Math.abs(car.x), Math.abs(car.z)) > 38 && sky(car.x, car.z)) { falls(dt); return near(car.yaw - was); }
       if (Math.hypot(car.x - anchor[0], car.z - anchor[1]) > 0.45) { anchor = [car.x, car.z]; tried = [0, 0]; } else if (hands.gas) tried[hands.gas > 0 ? 0 : 1] += dt; const l = crumbs.at(-1); if ((!l || Math.hypot(car.x - l[0], car.z - l[1]) > 0.8) && fits(car.x, car.z, car.yaw)) { crumbs.push([car.x, car.z, car.yaw]); if (crumbs.length > 16) crumbs.shift(); } if (tried[0] > 0.7 && tried[1] > 0.7) hops(0);
       slope += (rise - slope) * (1 - Math.exp(-dt * 16)); if (!hop) show(); pose.brake = car.brake > 0.5 || Math.abs(car.speed) < 0.25 && !hands.gas ? 1 : 0; return near(car.yaw - was); },
     /** Back to its line, in one leap: as long as this gives true. */

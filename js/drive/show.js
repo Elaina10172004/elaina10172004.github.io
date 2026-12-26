@@ -6,8 +6,9 @@ import { dice } from './kit.js';
 const TAU = Math.PI * 2, GOLDEN = 2.399963, lerp = (a, b, t) => a + (b - a) * t, unit = t => Math.min(1, Math.max(0, t)), smooth = t => { t = unit(t); return t * t * (3 - 2 * t); }, mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const hue = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.4), GOLD = [1, 0.74, 0.28], PALE = [1, 0.93, 0.74], EMBER = [1, 0.34, 0.10];
+export { GOLD, PALE, EMBER };
 /** Colours that belong together: how a shell looks at first, and what it fades into. */
-const PAIRS = [['#ffd36a', '#ff5f9e'], ['#7fd4ff', '#a06bff'], ['#ff7a55', '#ffd76a'], ['#ff86c8', '#ffe9a8'], ['#7df0b8', '#5fa0ff'], ['#b98cff', '#ff8fc0'], ['#ffe27a', '#8affd6'], ['#ff6a7f', '#b07cff']].map(p => p.map(hue));
+export const PAIRS = [['#ffd36a', '#ff5f9e'], ['#7fd4ff', '#a06bff'], ['#ff7a55', '#ffd76a'], ['#ff86c8', '#ffe9a8'], ['#7df0b8', '#5fa0ff'], ['#b98cff', '#ff8fc0'], ['#ffe27a', '#8affd6'], ['#ff6a7f', '#b07cff']].map(p => p.map(hue));
 /** Any colour of the rainbow, h from 0 to 1 and round again. */
 const BOW = ['#ff5c93', '#ff8a4a', '#ffd84f', '#7df089', '#4fe0e0', '#5f9dff', '#b27bff'].map(hue), wheel = h => { h = (((h % 1) + 1) % 1) * BOW.length; const i = Math.floor(h); return mix3(BOW[i], BOW[(i + 1) % BOW.length], smooth(h - i)); };
 
@@ -89,12 +90,12 @@ export function createShow(blaze, say) {
     if (FIGURES[kind]) picture([kind], p, R, [a, b], 3.2); else SHELLS[kind](p, R, a, b); const c = kind === 'willow' ? GOLD : kind === 'rainbow' || kind === 'again' ? PALE : a; shine(p, c, (kind === 'strobe' ? 0.35 : 1) * Math.min(1.7, R / 19 / S.big)); if (kind !== 'strobe') say('boom', p, { big: Math.min(1.6, R / 19 / S.big) * loud, kind });
   }
   /** Pictures of sparks: the first one opens from its middle, and every next one is what the one before turns into. */
-  function picture(names, p, R, [a, b], stay = 2.1) {
+  function picture(names, p, R, [a, b], stay = 2.1, thick = 1) {
     const [x, y] = facing(p), n = Math.round((few ? 170 : 420)), k = 3.4, lists = names.map(m => points(FIGURES[m], n)), put = ([u, v]) => [0, 1, 2].map(e => p[e] + (x[e] * u + y[e] * v) * R);
     const step = (i, from) => {
-      const l = lists[i], last = i === lists.length - 1, way = i % 2 ? 1.5 : -1.5, c = Math.cos(way), s = Math.sin(way), hold = last ? stay * 1.25 : stay; for (let j = 0; j < n; j++) { const [u, v, w] = l[j], [u0, v0] = from ? from[j] : [0, 0], du = (u + any(-0.012, 0.012) - u0) * R * k, dv = (v + any(-0.012, 0.012) - v0) * R * k, U = from ? du * c - dv * s : du, V = from ? du * s + dv * c : dv;      /* the swirl brings this back to (du, dv) */ spark(put([u0, v0]), [0, 1, 2].map(e => x[e] * U + y[e] * V), now, hold * any(1.02, 1.3), { hot: w ? b : a, cool: w ? b : a, r: 0.18, trail: 0.12, drag: k, fall: last ? 0.3 : 0, swirl: from ? way : 0, sparkle: 0.45, glow: 0.8, rays: j % 5 ? 0 : 0.8 }); }
+      const l = lists[i], last = i === lists.length - 1, way = i % 2 ? 1.5 : -1.5, c = Math.cos(way), s = Math.sin(way), hold = last ? stay * 1.25 : stay; for (let j = 0; j < n; j++) { const [u, v, w] = l[j], [u0, v0] = from ? from[j] : [0, 0], du = (u + any(-0.012, 0.012) - u0) * R * k, dv = (v + any(-0.012, 0.012) - v0) * R * k, U = from ? du * c - dv * s : du, V = from ? du * s + dv * c : dv;      /* the swirl brings this back to (du, dv) */ spark(put([u0, v0]), [0, 1, 2].map(e => x[e] * U + y[e] * V), now, hold * any(1.02, 1.3), { hot: w ? b : a, cool: w ? b : a, r: 0.18 * thick, trail: 0.12, drag: k, fall: last ? 0.3 : 0, swirl: from ? way : 0, sparkle: 0.45, glow: 0.8, rays: j % 5 ? 0 : 0.8 }); }
       for (let j = 0; j < 80 * much; j++) { const [u, v] = l[Math.floor(roll() * n)]; spark(put([u, v]), [any(-0.6, 0.6), any(-1.4, 0), any(-0.6, 0.6)], now + any(0.4, hold), any(0.7, 1.5), { hot: PALE, cool: a, r: any(0.06, 0.11), trail: 0.05, drag: 0.6, fall: 0.8, sparkle: 1, glow: 0.4, rays: 0.6 }); }
-      if (names[i] === 'cat') { const wink = (line, t, long) => { for (const [u, v] of points([[line, 1]], few ? 9 : 16)) spark(put([u, v]), [0, 0, 0], now + t, long, { hot: b, cool: b, r: 0.18, trail: 0, fall: 0, sparkle: 0.2, glow: 0.8, rays: 0.4 }); }; wink(EYE(1), 0.45, 0.95); wink(WINK, 1.28, 0.62); wink(EYE(1), 1.78, hold - 1.5); score.push({ t: now + 1.28, f: () => say('ting', p) }); }
+      if (names[i] === 'cat') { const wink = (line, t, long) => { for (const [u, v] of points([[line, 1]], few ? 9 : 16)) spark(put([u, v]), [0, 0, 0], now + t, long, { hot: b, cool: b, r: 0.18 * thick, trail: 0, fall: 0, sparkle: 0.2, glow: 0.8, rays: 0.4 }); }; wink(EYE(1), 0.45, 0.95); wink(WINK, 1.28, 0.62); wink(EYE(1), 1.78, hold - 1.5); score.push({ t: now + 1.28, f: () => say('ting', p) }); }
       if (i) { say('turn', p); shine(p, b, 0.8); } if (!last) score.push({ t: now + hold, f: () => step(i + 1, l) });
     }; step(0, null);
   }
@@ -134,7 +135,7 @@ export function createShow(blaze, say) {
   function fly(way, long, L, then) { bird = { way, long, L, then, t: 0, phase: 0, left: 0, up: S.ahead.map(v => -v) }; say('cry', way.at(0)); }
   const FEATHERS = few ? 11 : 16, FLAME = u => (u < 0.35 ? mix3([1, 0.88, 0.56], [1, 0.62, 0.20], u / 0.35) : u < 0.70 ? mix3([1, 0.62, 0.20], [1, 0.28, 0.20], (u - 0.35) / 0.35) : mix3([1, 0.28, 0.20], [0.80, 0.26, 0.92], (u - 0.70) / 0.30)), SPINE = curve([[-0.40, -0.01, 0], [-0.12, -0.05, 0], [0.16, -0.02, 0], [0.36, 0.05, 0], [0.49, 0.18, 0], [0.60, 0.295, 0], [0.73, 0.315, 0]]), GIRTH = [0.020, 0.085, 0.118, 0.090, 0.050, 0.034, 0.040];
   function soar(dt) {
-    const b = bird; if (!b) return; b.t += dt; const u = b.t / b.long; if (u >= 1) { bird = null; b.then(b.way.at(b.way.long)); return; }
+    const b = bird; if (!b) return; b.t += dt * (b.rate ?? 1); const u = b.t / b.long; if (u >= 1) { bird = null; b.then(b.way.at(b.way.long)); return; }
     const v = b.way.long / b.long, s = v * b.t, c = b.way.at(s), a = b.way.at(s - v * 0.10), z = b.way.at(s + v * 0.10), F = norm(z.map((q, i) => q - a[i])), pull = z.map((q, i) => (q + a[i] - 2 * c[i]) * 7), wish = [pull[0], 1 + pull[1] * 0.2, pull[2]], down = dot3(wish, F), lift = wish.map((q, i) => q - F[i] * down), firm = Math.hypot(...lift); if (firm > 0.02) b.up = b.up.map((q, i) => lerp(q, lift[i] / firm, (1 - Math.exp(-dt * 3.2)) * smooth(firm * 1.6)));      // it leans into the turn; as long as it climbs straight up it shows its back
     const R = norm(cross(F, b.up)), U = cross(R, F), on = smooth(b.t * 2) * smooth((1 - u) * 9), L = b.L * smooth(b.t * 1.3) * lerp(0.35, 1, on) + 0.01, climb = unit(0.55 + F[1] * 1.1), old = b.phase; b.up = U; b.phase += dt * lerp(3.2, 7.2, climb); const f = b.phase, amp = lerp(0.28, 0.72, climb), tips = [], thin = L / S.fat; b.p = c; if (Math.floor(old / TAU) !== Math.floor(f / TAU)) say('flap', c);
     const at3 = q => [0, 1, 2].map(i => c[i] + (F[i] * q[0] + U[i] * q[1] + R[i] * q[2]) * L), line = (l, r0, r1, tone, al = 1, glow = 0.35, core = 0.6) => { let was = l[0]; for (let i = 1; i < l.length; i++) { const h = (i - 0.5) / (l.length - 1); blaze.stroke(was, l[i], lerp(r0, r1, h) * thin, tone(h), al * on, glow, core * (1 - 0.6 * h)); was = l[i]; } return was; }, drop = (p, r, tone, rays = 0, al = 1) => blaze.loose(p[0], p[1], p[2], 0, 0, 0, r * thin, tone, al * on, 0.6, rays);
@@ -209,7 +210,8 @@ export function createShow(blaze, say) {
 
   return {
     /** Whether anything is left to be seen or to come. */ get on() { return began >= 0; }, /** Nothing new will be lit. */ get over() { return over; }, /** Seconds since it began. */ get age() { return began < 0 ? 0 : now - began; },
-    start(stage) { if (began >= 0) return false; S = stage; began = now; over = false; gain = 1; eyes = null; play(); return true; },
+    /** `score`: another one than ours. It gets everything that can be lit, and `at(t, f)` for what is to come in t seconds. */
+    start(stage, score = play) { if (began >= 0) return false; S = stage; began = now; over = false; gain = 1; eyes = null; score({ at, any, pick, ball, shell, send, gate, circle, beat, fly, picture, crackle, shine, facing, curve, size, spark, say, much }); return true; },
     /** One shell more, for whoever lights one. */ shell(kind, p, stage, k = 1, pair) { S = stage; shell(kind, p, size(k), pair); }, kinds: Object.keys(SHELLS), /** For tests. */ picture, swarm, fly, circle, curve, rain, get now() { return now; }, set stage(s) { S = s; }, size,
     /** `stage`: see above; `leave`: the audience is going. */
     step(dt, stage, leave = false) {
@@ -222,6 +224,6 @@ export function createShow(blaze, say) {
     stop() { began = -1; over = false; score = []; circles = []; rockets = []; flock = []; lights = []; bird = null; square = vault = null; open.length = 0; gain = 1; blaze.clear(); },
     /** What it throws onto everything: { c: colour, p: where from }, or null. */
     get flash() { let c = [0, 0, 0], p = [0, 0, 0], s = 0; const add = (q, d, k) => { if (k < 0.008) return; s += k; for (let i = 0; i < 3; i++) { c[i] += d[i] * k; p[i] += q[i] * k; } }; for (const l of lights) { const t = now - l.at; add(l.p, l.c, 1.7 * l.k * Math.exp(-t * l.slow) * unit(t * 14) * gain); } if (bird?.p) add(bird.p, [1, 0.5, 0.2], 0.34 * smooth(bird.t) * gain); return s > 0.01 ? { c: c.map(v => v / Math.max(1, s / 2.2)), p: p.map(v => v / s) } : null; },
-    get circles() { return circles; }, /** Something is still to be seen. */ get busy() { return circles.length > 0 || rockets.length > 0 || lights.length > 0 || blaze.alive(now); }, get gain() { return Math.max(0, gain); }, get flock() { return flock; },
+    get circles() { return circles; }, /** Something is still to be seen. */ get busy() { return circles.length > 0 || rockets.length > 0 || lights.length > 0 || blaze.alive(now); }, get gain() { return Math.max(0, gain); }, get flock() { return flock; }, /** What shines just now: { p, c, k, at }. */ get lights() { return lights; }, get bird() { return bird; },
   };
 }

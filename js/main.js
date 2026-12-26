@@ -102,7 +102,7 @@ function fitDrive() {
 let mapped = null; const atMap = new Promise(r => { mapped = r; });      // the map has come to rest for the first time
 function callDrive() {
   if (asked || !rich) return; asked = true;
-  import('./drive/index.js').then(m => m.createDrive(lot, { still })).then(async d => { if (!d) throw 0; drive = d; fitDrive(); if (still) return; while (!d.baked) await breath(); await d.rehearse(() => !road.classList.contains('on'), lull); if (await d.hire(() => !road.classList.contains('on'), lull)) return; await atMap; await d.hire(); }).catch(() => { road.classList.add('plain'); });
+  import('./drive/index.js').then(m => m.createDrive(lot, { still })).then(async d => { if (!d) throw 0; drive = d; fitDrive(); if (still) return; while (!d.baked) await breath(); await d.rehearse(() => !road.classList.contains('on'), lull); await d.hire(() => !road.classList.contains('on'), lull); await atMap; await d.hire(undefined, { stand: async () => { while (road.classList.contains('on') && !d.parked) await breath(); } }); }).catch(() => { road.classList.add('plain'); });
 }
 
 /* ---- language ---- */

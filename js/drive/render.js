@@ -16,7 +16,7 @@ const MOVE = `uniform float uTime, uWind; uniform vec4 uNod;
 /* Hair and cloth give way to the wind by the amount kept with each point; the head can turn on its neck. */
 vec3 blow(vec3 p, float w){ float k = float(int(w + .5) >> 4) / 7.; if (uNod.y != 0.) { vec2 q = p.xz - uNod.zw; p.xz = vec2(q.x * uNod.x + q.y * uNod.y, -q.x * uNod.y + q.y * uNod.x) + uNod.zw; } if (k == 0.) return p; float t = uTime; return p + k * vec3(-uWind * (.10 + .03 * sin(t * 6.3 + p.y * 8.)), uWind * .035 * sin(t * 7.7 + p.x * 9. + p.z * 5.), .010 * sin(t * 1.7 + p.y * 4.) + uWind * .02 * sin(t * 5.1 + p.y * 7.)); }
 vec3 nod(vec3 n){ return uNod.y == 0. ? n : vec3(n.x * uNod.x + n.z * uNod.y, n.y, -n.x * uNod.y + n.z * uNod.x); }
-vec3 turnBy(vec3 v, vec4 s){ if (s.w != 0.) { float c = cos(s.w), n = sin(s.w); v = vec3(v.x * c - v.y * n, v.x * n + v.y * c, v.z); } return vec3(v.x * s.x + v.z * s.y, v.y, -v.x * s.y + v.z * s.x); }`;
+vec3 turnBy(vec3 v, vec4 s){ if (s.w != 0.) { float r = roundEven(s.w * .125), p = s.w - r * 8., c = cos(p), n = sin(p); if (r != 0.) { float e = cos(r * .0025), f = sin(r * .0025); v = vec3(v.x, v.y * e - v.z * f, v.y * f + v.z * e); } v = vec3(v.x * c - v.y * n, v.x * n + v.y * c, v.z); } return vec3(v.x * s.x + v.z * s.y, v.y, -v.x * s.y + v.z * s.x); }`;
 
 const SOLID_VERT = HEAD + `
 layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol;
@@ -232,7 +232,7 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   /* While the sun is on its way the shadows follow it in small steps: every fourth picture, and at once when it has come to rest. */
   let held = null, seen = null, waits = 0, resting = false; const same = (a, b) => a && a[0] === b[0] && a[1] === b[1] && a[2] === b[2], follow = d => { resting = same(seen, d); if (!held || resting || ++waits > 3) { if (!same(held, d)) held = d; waits = 0; } seen = d; return held; };
   /** Has anything that moves got to another place since the last picture? */
-  let before = [], beforeDir = null; const moved = (list, d) => { let k = 0, other = d !== beforeDir; beforeDir = d; for (const m of list) { if (m.clear) continue; const l = m.list ?? []; if (before[k++] !== l.length) { before[k - 1] = l.length; other = true; } for (let i = 0; i < l.length; i++) if (before[k++] !== l[i]) { before[k - 1] = l[i]; other = true; } } return other; };
+  let slow = null; let before = [], beforeDir = null; const moved = (list, d) => { let k = 0, other = d !== beforeDir; beforeDir = d; for (const m of list) { if (m.clear) continue; const l = m.list ?? []; if (before[k++] !== l.length) { before[k - 1] = l.length; other = true; } for (let i = 0; i < l.length; i++) if (before[k++] !== l[i]) { before[k - 1] = l[i]; other = true; } } return other; };
   const DONE = [1, 0, 0, -9999], BARE = [1, 0, 0, 9999], NONE = [0, 0];                       // a plane that has everything on its finished side, or on its bare one
 
   /** Everything that has a surface. */
@@ -284,6 +284,13 @@ export async function createRenderer(canvas, { sky, signs, early }) {
     *opening(list, greens, which) { if (!held) return false; const dir = held, steps = painter.settling(along(dir), dir, list, greens, still, { ...which, ahead: true }); let q; while (!(q = steps.next()).done) { gl.bindVertexArray(null); yield; } gl.bindVertexArray(null); return q.value; },
     /** The painting of the opening view. */
     async setArt(img) { const t = await feed(gl, 31, img); gl.activeTexture(gl.TEXTURE0 + 11); gl.bindTexture(gl.TEXTURE_2D, t); gl.deleteTexture(canvasArt); canvasArt = t; },      /* the old one hangs there until the new one is dry */
+    /** The finished model as a part of another picture, which it stands in the middle of: `settle` lays out its shadows for the light of that picture, before its sheet is begun, one step with every call, and tells whether they are done; `draw` paints the model onto that sheet, between the depths that are there already. */
+    town: {
+      settle({ mood, built, greens }) { opaque(); slow ??= painter.settling(along(mood.dir), mood.dir, built, greens, still); const { done, value } = slow.next(); if (done) { slow = null; if (moved([], mood.dir)) castShadows(sunMap, along(mood.dir), []); } opaque(); return !!(done && value); },
+      draw(s) { const q = { ...s, scan: DONE, hot: 0, ratio }, sun = along(s.mood.dir), moving = s.moving ?? []; opaque(); now = s.time; gust = s.wind ?? 0; painter.lay(); painter.world(q, sun, s.built, moving, true); painter.leaves(q, sun, s.greens); opaque(); if (s.contour) contours({ ...q, fixed: s.built }, DONE); painter.panes(q, sun, s.built); opaque(); gl.bindVertexArray(null); },
+      /** How it stands on its head in a wet street: only the large faces of it. */
+      mirror(s) { gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); painter.lay(); painter.world({ ...s, scan: DONE, hot: 0, ratio: ratio * 0.5, sketch: true, rain: null, far: true }, along(s.mood.dir), s.built, [], true); gl.bindVertexArray(null); },
+    },
     /** `s`: view, eye, mood, signals, lamps, frame, fixed and moving meshes, `built` when the finished picture shows other ones than the wireframe, strokes, patches, colours, and what to show:
      *  `art` { swipe, all, fit, warm, light } the painting; `wipe` { x, band } the line crossing it; `scan` the plane crossing the model; `under`, `around` and `above` draw what lies around the model, what stands there and the light over all of it; `light` draws the fireworks; `gone` how much of the model has made way for that; `amid`: the painted model stands in the middle of all that and ends at the ground, `low`; `soon`: it will be painted before long, its shadows can be laid out already; `night` draws another picture altogether, `over` what comes over the toy in it, `much` how far it is gone over once more at the end; `toy` { view, eye, list, scan, hot, wires, outline } our own car once it is on its way, on top of everything; `ahead` makes the small pictures that some of this needs, before anything else; `mist` lays the clouds over it; `edge` where the picture ends. */
     draw(s) { const whole = [W, H, ratio], k = s.art || s.night ? 1 : s.rough ?? 1; if (k < 1) { W = Math.round(W * k); H = Math.round(H * k); ratio *= k; } canvasOf(s, whole); [W, H, ratio] = whole; },
