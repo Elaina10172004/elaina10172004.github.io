@@ -1,7 +1,7 @@
 // The first trip while it lasts: how far she is on its way, the stars one after the other, the clock, and the humps of wood under her wheels. And what turns and floats
 // beside the way, whether somebody races there or not: a wheel by the river, balloons over the avenues.
 import { route, LAND, START, GOAL, HUMPS, HUMP, WHEEL, BALLOONS, NODES, festive } from './route.js';
-import { KERB } from './rules.js';
+import { KERB, SWING } from './rules.js';
 import { rgb } from '../drive/kit.js';
 import { BEAT } from './score.js';
 
@@ -49,8 +49,8 @@ export function createTour(net, thing) {
     get star() { return no < 0 ? gate : R.stars[no] ?? null; },
     /** She has got the star: whether there is another one. */
     passed() { splits.push(clock); news.push({ what: 'split', no, at: clock }); no++; if (no > last) { if (done === null) arrive(clock, spot ?? path.at(-1)); on = false; } return on; },
-    /** The way from where she is, over the crossings that lie ahead: { p: crossings, line }, or null while she is somewhere else in the city. */
-    ahead(x, z) { if (!on || off > BESIDE || s > (no < 0 ? first : R.stars[no].s + 8)) return null; let i = 1; while (i < R.cum.length - 1 && R.cum[i] < s + 9) i++; return { p: NODES.slice(i), line: R.line.slice(i) }; },
+    /** The way from where she is, over the crossings that lie ahead: { p: crossings, line, start }, or null while she is somewhere else in the city. `start`: from under her bonnet over to the middle of the street; null where the way is almost at its end. */
+    ahead(x, z) { if (!on || off > BESIDE || s > (no < 0 ? first : R.stars[no].s + 8)) return null; const [at, , side] = locate(x, z), room = at + SWING < long - 70, start = room ? Array.from({ length: 9 }, (_, k) => { const u = k / 8; return R.at(at + 4 + (SWING - 4) * u, side * (1 - u * u * (3 - 2 * u))).slice(0, 2); }) : null; let i = 1; while (i < R.cum.length - 1 && R.cum[i] < (room ? at + SWING + 4 : s + 9)) i++; return { p: NODES.slice(i), line: R.line.slice(i), start }; },
     step(dt, car) {
       news = []; if (!on) return; const from = s, was = off, then = clock, [px, pz] = spot ?? [car.x, car.z], at = t => { const k = dt > 0 ? clamp((t - then) / dt, 0, 1) : 1; return [px + (car.x - px) * k, pz + (car.z - pz) * k]; }; spot = [car.x, car.z]; if (live) clock += dt; sure -= dt; [s, off] = locate(car.x, car.z); if (off > BESIDE && sure < 0) { sure = 0.4; [s, off] = locate(car.x, car.z, true); }
       const passes = m => from < m && s >= m && s - from < 40 && off < 14 && was < 20, over_ = m => clamp((s - m) / Math.max(4, Math.abs(car.speed)), 0, dt); if (no < 0 && off < 14 && s >= START && s < first) { const under = passes(START); live = gone = true; clock = under ? over_(START) : (s - START) / PACE; path = under ? [at(dt - clock)] : Array.from({ length: Math.floor(clock / BEAT) + 1 }, (_, k) => R.at(START + k * BEAT * PACE).slice(0, 2)); no = 0; news.push({ what: 'go' }); } else if (live) { const home = no === last && passes(end) ? clock - over_(end) : 1e9; for (let k = path.length; k * BEAT <= Math.min(clock, home - 1e-6); k++) path.push(at(k * BEAT)); if (home < 1e9) arrive(home, at(home)); } },

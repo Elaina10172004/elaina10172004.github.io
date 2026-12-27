@@ -37,7 +37,11 @@ export function createDriver(body) {
     const uncurled = [right * (1 - over(.87, .95, u)), left * (1 - over(.945, 1, u))];
     const outside = .055 * over(.62, .74, u) * (1 - over(.80, .88, u));
     const dip = reach && u >= .78 ? MOVE[1] - leap(u)[1] : 0;
-    const step = [0, over(0, .30, u), over(.20, .58, u), over(.30, .80, u), over(.58, .88, u), over(.70, 1, u)];
+    // She draws up her feet over the back of the front seat, and stretches her
+    // legs only once she sits: nothing goes through the windscreen or the bonnet.
+    const legs = .52 * over(.20, .45, u) * (1 - over(.46, .66, u)) + over(.67, .97, u);
+    const tuck = .34 * over(.17, .30, u) * (1 - over(.36, .58, u));
+    const step = [0, over(0, .30, u), legs, over(.30, .80, u), over(.58, .88, u), over(.70, 1, u)];
     const c = Math.cos(angle), s = Math.sin(angle);
     for (let j = 0, count = subset ? subset.length : n; j < count; j++) {
       const i = subset ? subset[j] : j, p = i * 3, d = i * 4;
@@ -46,6 +50,10 @@ export function createDriver(body) {
       for (let h = 0; h < 3; h++) {
         positions[o + h] = rest[p + h] + (target[p + h] - rest[p + h]) * k;
         dirs[q + h] = Math.round(normals[d + h] + (normal[p + h] - normals[d + h]) * k);
+      }
+      if (tuck && phase[i] === 2) {
+        const low = tuck * unit((1.15 - rest[p + 1]) / .5);
+        positions[o] -= .30 * low; positions[o + 1] += low;
       }
       // Keep the raised arm at full length as it swings down from the hat.
       if (phase[i] === 5 && k > 0 && k < 1) {

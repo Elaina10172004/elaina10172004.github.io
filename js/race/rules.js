@@ -2,6 +2,8 @@
 
 /** Metres: the side of a cell of the city, and how high its pavements are. */
 export const CELL = 256, KERB = 0.14;
+/** The golden line begins under her bonnet, and after so many metres it runs in the middle of the street. */
+export const SWING = 46;
 /** Half the width of a lane, a street, an avenue and a bridge. */
 export const WIDE = [5, 7, 11, 13];
 /** Chance that comes out the same here and in the shader: which window is lit, where the door is, what a shop sells. */
@@ -17,3 +19,7 @@ export const SHOPS = [[0, '#a93644', 'bread'], [1, '#34458c', 'book'], [2, '#5b4
 /** Which windows go down to the floor: 1 with a balcony of their own, 2 along a gallery. */
 export function opens(no, i, j, F, form) { if (form === 5 || form === 7) return 0; if (F > 4 && form !== 6) return j === 1 || j === F - 2 ? 2 : 0; return form < 3 && j < 3 && chance(no, 400 + i) % 5 === 0 ? 1 : 0; }
 export const OPENS = `int opens(uint no, int i, int j, int F, int form){ if (form == 5 || form == 7) return 0; if (F > 4 && form != 6) return j == 1 || j == F - 2 ? 2 : 0; return form < 3 && j < 3 && chance(no, 400u + uint(i)) % 5u == 0u ? 1 : 0; }`;
+/** Somebody on foot: half as wide as their shoulders, and a little. And what those who stand about have stopped for. */
+export const BODY = 0.27, FOR = { window: 0, talk: 1, race: 2, stall: 3, trade: 4, wait: 5, river: 6, fence: 7, serve: 8 };
+/** What stands in the way of somebody on foot: half as long, half as deep, and how far its middle lies before its foot. */
+export const ROOM = { bench: [0.92, 0.32, -0.06], bin: [0.28, 0.28, 0], bollard: [0.12, 0.12, 0], post: [0.28, 0.28, 0], cycle: [0.90, 0.28, 0], easel: [0.32, 0.24, 0], tub: [0.43, 0.43, 0], crates: [0.95, 0.54, 0.27], cafe: [1.0, 0.46, -0.10], column: [0.76, 0.76, 0], door: [1.12, 0.42, 0.40], stall: [1.62, 1.03, 0.26], fence: [1.0, 0.16, 0] };

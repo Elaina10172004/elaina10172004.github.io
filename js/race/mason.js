@@ -8,6 +8,7 @@ import { CELL, KERB, FORMS, SHOPS, chance, opens } from './rules.js';
 import { HALF, TAPER, FRONT, BEND, RAIL, side, coming, kerb } from './home.js';
 import { THINGS, REACH } from './stock.js';
 import { festive, HUMP } from './route.js';
+import { walks } from './walks.js';
 
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, WALL = 2.55;      // so far behind the edge of a block runs the wall that closes the gaps between its houses
 
@@ -53,11 +54,11 @@ class Mass {
 }
 
 /* ---- outlines: always so that from outside every side goes from left to right ---- */
-const turned = p => (area(p) > 0 ? [...p].reverse() : p), sides = p => p.map((a, i) => { const b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6, ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l; return { a, b, l, ux, uz, n: [-uz, ux] }; });
+export const turned = p => (area(p) > 0 ? [...p].reverse() : p), sides = p => p.map((a, i) => { const b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6, ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l; return { a, b, l, ux, uz, n: [-uz, ux] }; });
 /** Move every side out by `by(i)`; corners go where the moved sides meet. */
 function grow(p, by) { const s = sides(p), n = p.length; return p.map((q, i) => { const e = s[(i + n - 1) % n], f = s[i], a = by((i + n - 1) % n), b = by(i), d = e.n[0] * f.n[1] - e.n[1] * f.n[0]; if (Math.abs(d) < 0.12) return [q[0] + f.n[0] * (a + b) / 2, q[1] + f.n[1] * (a + b) / 2]; const x = (a * f.n[1] - b * e.n[1]) / d, z = (b * e.n[0] - a * f.n[0]) / d, l = Math.hypot(x, z), m = Math.max(Math.abs(a), Math.abs(b)) * 2.2, k = l > m ? m / l : 1; return [q[0] + x * k, q[1] + z * k]; }); }
 /** Corners rounded off with `r`, except where a side is marked by a third number: there the ground goes on. */
-function rounded(p, r, n = 5) { const o = [], s = sides(p); p.forEach((q, i) => { const e = s[(i + p.length - 1) % p.length], f = s[i], c = clamp(e.ux * f.ux + e.uz * f.uz, -1, 1), half = Math.tan(Math.acos(c) / 2), t = Math.min(r * half, e.l * 0.42, f.l * 0.42); if (t < 0.3 || q[2] || p[(i + p.length - 1) % p.length][2]) { o.push([q[0], q[1], q[2]]); return; } const A = [q[0] - e.ux * t, q[1] - e.uz * t], C = [q[0] + f.ux * t, q[1] + f.uz * t]; for (let j = 0; j <= n; j++) { const k = j / n; o.push([lerp(lerp(A[0], q[0], k), lerp(q[0], C[0], k), k), lerp(lerp(A[1], q[1], k), lerp(q[1], C[1], k), k)]); } }); return o; }
+export function rounded(p, r, n = 5) { const o = [], s = sides(p); p.forEach((q, i) => { const e = s[(i + p.length - 1) % p.length], f = s[i], c = clamp(e.ux * f.ux + e.uz * f.uz, -1, 1), half = Math.tan(Math.acos(c) / 2), t = Math.min(r * half, e.l * 0.42, f.l * 0.42); if (t < 0.3 || q[2] || p[(i + p.length - 1) % p.length][2]) { o.push([q[0], q[1], q[2]]); return; } const A = [q[0] - e.ux * t, q[1] - e.uz * t], C = [q[0] + f.ux * t, q[1] + f.uz * t]; for (let j = 0; j <= n; j++) { const k = j / n; o.push([lerp(lerp(A[0], q[0], k), lerp(q[0], C[0], k), k), lerp(lerp(A[1], q[1], k), lerp(q[1], C[1], k), k)]); } }); return o; }
 const middle = p => { let x = 0, z = 0; for (const q of p) { x += q[0] / p.length; z += q[1] / p.length; } return [x, z]; }, within = (p, x, z, by = 0) => sides(p).every(s => (x - s.a[0]) * s.n[0] + (z - s.a[1]) * s.n[1] < by), /* the same for any shape */ holds = (p, x, z) => { let k = false; p.forEach((a, i) => { const b = p[(i + 1) % p.length]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) k = !k; }); return k; };
 
 /* ---- houses ---- */
@@ -174,7 +175,7 @@ export function build(city, key, level) {
   const ctx = { m, roll, add, light, glow, solid, posts, city };
   for (const b of c.blocks) block(ctx, b); for (const f of c.fields) meadow(ctx, f.face, f.along, true); for (const e of c.streets) street(ctx, e); for (const i of c.banks) bank(ctx, i);
   if (c.feast) feast(ctx, c.feast, items);
-  return { ...m.data, ...sorted(items), lights: new Float32Array(lights), glows: new Float32Array(glows), solids: new Float32Array(solids), posts: new Float32Array(posts) };
+  return { ...m.data, ...sorted(items), lights: new Float32Array(lights), glows: new Float32Array(glows), solids: new Float32Array(solids), posts: new Float32Array(posts), ...walks(city, c, items, posts, solids) };
 }
 const NUMBER = Object.fromEntries(THINGS.map((n, i) => [n, i])), BIN = 32, LONG = 17;
 /** Things in bundles of 32 m, small ones and those that are seen from afar apart: `bins` [x, z, first, how many, afar]. */

@@ -1,0 +1,83 @@
+// Where people walk, and where somebody has stopped. When a piece of the city is finished, with everything that stands about on its pavements, a line is laid round every
+// block on which one gets past lamps and trees, café tables and the steps before the doors. And along the way she takes home that night the whole town is out to see her.
+// Numbers again, for the masons' worker; strollers.js makes people of them.
+import { inset, heart, width } from '../drive/city.js';
+import { dice } from '../drive/kit.js';
+import { WIDE, BODY, FOR, ROOM } from './rules.js';
+import { THINGS } from './stock.js';
+import { route, WHEEL } from './route.js';
+import { turned, sides, rounded } from './mason.js';
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2;
+const ROOMS = THINGS.map(n => ROOM[n] ?? null);
+const LONG = 17, G = 8, PAD = 3.4, INNER = 2.35, GREEN = 2.9, STEP = 0.5, SHOP = THINGS.indexOf('shop'), STALL = THINGS.indexOf('stall'), CAFE = THINGS.indexOf('cafe');
+
+/** Everything firm that is around, in bins. A convex outline { a: [x, z, nx, nz, …] }, or a circle { x, z, r }. */
+function barriers(items, posts, solids) {
+  const bins = new Map(), put = (o, x0, x1, z0, z1) => { for (let i = Math.floor((x0 - PAD) / G); i <= Math.floor((x1 + PAD) / G); i++) for (let j = Math.floor((z0 - PAD) / G); j <= Math.floor((z1 + PAD) / G); j++) { const k = i * 65536 + j, l = bins.get(k); if (l) l.push(o); else bins.set(k, [o]); } };
+  const shape = p => { const a = []; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of sides(turned(p))) { a.push(s.a[0], s.a[1], s.n[0], s.n[1]); x0 = Math.min(x0, s.a[0]); x1 = Math.max(x1, s.a[0]); z0 = Math.min(z0, s.a[1]); z1 = Math.max(z1, s.a[1]); } put({ a }, x0, x1, z0, z1); }, circle = (x, z, r) => put({ x, z, r }, x - r, x + r, z - r, z + r);
+  const box = (x, z, nx, nz, [a, b, c], sx = 1) => shape([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([p, q]) => [x + nz * a * sx * p + nx * (c + b * q), z - nx * a * sx * p + nz * (c + b * q)]));
+  for (let i = 0; i < items.length; i += LONG) { const r = ROOMS[items[i]]; if (r && items[i + 4]) box(items[i + 1], items[i + 3], items[i + 6], items[i + 5], r, items[i + 7]); } for (let i = 0; i < posts.length; i += 3) circle(posts[i], posts[i + 1], posts[i + 2]);
+  for (let i = 0, n = 0; i < solids.length; i += 1 + n * 2) { n = Math.abs(solids[i]) % 100; const p = []; for (let j = 0; j < n; j++) p.push([solids[i + 1 + j * 2], solids[i + 2 + j * 2]]); if (n > 2) shape(p); }
+  const at = (x, z) => bins.get(Math.floor(x / G) * 65536 + Math.floor(z / G)) ?? [];
+  return { shape, circle,
+    /** Whether somebody with so much room around them can stand there. */
+    free(x, z, r) { for (const o of at(x, z)) { if (o.a) { let inside = true; for (let i = 0; i < o.a.length && inside; i += 4) inside = (x - o.a[i]) * o.a[i + 2] + (z - o.a[i + 1]) * o.a[i + 3] < r; if (inside) return false; } else if (Math.hypot(x - o.x, z - o.z) < o.r + r) return false; } return true; },
+    /** What is left of the line x + rx·o, z + rz·o between lo and hi when all that stands on it has been taken away: [[from, to], …]. */
+    gaps(x, z, rx, rz, lo, hi, r) {
+      const shut = []; for (const o of at(x, z)) { let a = -1e9, b = 1e9; if (o.a) { for (let i = 0; i < o.a.length && a < b; i += 4) { const k = rx * o.a[i + 2] + rz * o.a[i + 3], d = r - (x - o.a[i]) * o.a[i + 2] - (z - o.a[i + 1]) * o.a[i + 3]; if (Math.abs(k) < 1e-6) { if (d <= 0) b = -1e9; } else if (k > 0) b = Math.min(b, d / k); else a = Math.max(a, d / k); } } else { const dx = o.x - x, dz = o.z - z, u = dx * rx + dz * rz, d = dx * rz - dz * rx, h = (o.r + r) ** 2 - d * d; if (h <= 0) continue; a = u - Math.sqrt(h); b = u + Math.sqrt(h); } if (a < b && b > lo && a < hi) shut.push([a, b]); }
+      shut.sort((a, b) => a[0] - b[0]); const o = []; let from = lo; for (const [a, b] of shut) { if (a - from > 0.05) o.push([from, a]); from = Math.max(from, b); } if (hi - from > 0.05) o.push([from, hi]); return o; } };
+}
+
+/** What people do in one cell: `walks`, lines one after the other, each [how many places, 1 if it comes back to its beginning, people for 100 m, 0] and then for every metre [x, z, room to the left, room to the right]; and `stands`, [x, z, which way they look, what for, a number by chance]. */
+export function walks(city, c, items, posts, solids) {
+  const lines = [], stands = [], B = barriers(items, posts, solids), home = city.trip ??= route(city.net), R = home; city.fences ??= [...city.cells.values()].flatMap(q => (q.feast ?? []).filter(o => o.what === 'fence')); let roll = dice(9);
+  const yaw = (x, z) => Math.atan2(-z, x), stand = (x, z, a, what) => { stands.push(x, z, a, what, roll()); B.circle(x, z, 0.22); }, inside = (S, x, z, by) => S.every(s => (x - s.a[0]) * s.n[0] + (z - s.a[1]) * s.n[1] < by);
+  /** Where a place lies on her way: [metres, how far to the right of its middle, ux, uz], or null. */
+  const mine = (x, z) => { for (let i = 1; i < R.line.length; i++) { const [ax, az] = R.line[i - 1], l = R.cum[i] - R.cum[i - 1], ux = (R.line[i][0] - ax) / l, uz = (R.line[i][1] - az) / l, u = (x - ax) * ux + (z - az) * uz, v = (z - az) * ux - (x - ax) * uz; if (u > -2 && u < l + 2 && Math.abs(v) < WIDE[2] + 2.6) return [R.cum[i - 1] + u, v, ux, uz]; } return null; };
+
+  /** Lays a line along `p`, places half a metre apart with what is right of them, [x, z, rx, rz]: from `lo` to `hi` metres beside them there is room, less what stands there. Where nobody gets through it ends. */
+  function lay(p, closed, lo, hi, busy) {
+    const n = p.length; if (n < 24) return; const gap = p.map(q => B.gaps(...q, lo, hi, BODY)); let from = 0; if (closed) { from = gap.findIndex(g => !g.length); if (from < 0) { from = 0; let best = 0; gap.forEach((g, i) => { const w = g.length === 1 ? g[0][1] - g[0][0] : 0; if (w > best) { best = w; from = i; } }); } }
+    /* which of the gaps, all along: those that lie next to each other, not too narrow, near the middle */
+    const N = closed ? n + 1 : n, at = i => (from + i) % n, cost = [], back = []; let start = 0; const runs = [], end = i => { if (i - start > 20) { const g = []; let k = cost[i - 1].indexOf(Math.min(...cost[i - 1])); for (let j = i - 1; j >= start; j--) { g.unshift(gap[at(j)][k]); k = back[j][k]; } runs.push([start, g]); } start = i; };
+    for (let i = 0; i < N; i++) { const g = gap[at(i)], f = i > start ? gap[at(i - 1)] : null; const own = ([a, b]) => 0.10 * Math.abs(clamp(0, a, b)) + 1.2 * Math.max(0, 0.6 - (b - a)); if (!g.length) { cost.push([]); back.push([]); if (i > start) end(i); start = i + 1; continue; } let c = g.map(own), k = g.map(() => -1); if (f?.length) { let all = 1e9; const q = g.map(([a, b], j) => { let best = 1e9, e = -1; f.forEach(([u, v], m) => { const over = Math.min(b, v) - Math.max(a, u); if (over < 0.03) return; const w = cost[i - 1][m] + 0.2 * Math.abs(clamp(0, a, b) - clamp(0, u, v)); if (w < best) { best = w; e = m; } }); all = Math.min(all, best); return [best + c[j], e]; }); if (all > 1e8) { end(i); } else { c = q.map(v => v[0]); k = q.map(v => v[1]); } } cost.push(c); back.push(k); }
+    if (N > start) end(N);
+    for (const [at0, g] of runs) {
+      const whole = closed && g.length === N, m = whole ? n : g.length, a = g.map(v => v[0] + Math.min(0.42, (v[1] - v[0]) / 2)), b = g.map(v => v[1] - Math.min(0.42, (v[1] - v[0]) / 2)), o = a.map((v, i) => clamp(0, v, b[i])), prev = i => (i ? i - 1 : whole ? m - 1 : 0), next = i => (i < m - 1 ? i + 1 : whole ? 0 : m - 1); for (let k = 0; k < 60; k++) for (let i = 0; i < m; i++) o[i] = clamp((o[prev(i)] + o[next(i)]) * 0.49, a[i], b[i]);      /* pulled tight like a string, and a little to the middle */
+      const out = [], every = 2, M = Math.floor(m / every); if (M < 8) continue; for (let i = 0; i < M; i++) { const j = i * every, q = p[at(at0 + j)], l = Math.min(...[prev(j), j, next(j)].map(e => o[e] - g[e][0])), r = Math.min(...[prev(j), j, next(j)].map(e => g[e][1] - o[e])); out.push(q[0] + q[2] * o[j], q[1] + q[3] * o[j], Math.max(0, l), Math.max(0, r)); } lines.push(M, whole ? 1 : 0, busy, 0, ...out); } }
+  /** Places half a metre apart on a line of corners. */
+  const along = (p, closed) => { const q = closed ? [...p, p[0]] : p, cum = [0]; for (let i = 1; i < q.length; i++) cum.push(cum[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); const L = cum.at(-1), n = Math.round(L / STEP), o = []; for (let k = 0, i = 1; k < (closed ? n : n + 1); k++) { const s = k * L / n; while (i < cum.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1); o.push([q[i - 1][0] + (q[i][0] - q[i - 1][0]) * t, q[i - 1][1] + (q[i][1] - q[i - 1][1]) * t]); } return o.map((v, i) => { const a = o[closed ? (i + o.length - 1) % o.length : Math.max(0, i - 1)], b = o[closed ? (i + 1) % o.length : Math.min(o.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [v[0], v[1], -(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }); };
+  /** Round a piece of ground with this kerb, `by` metres behind it. */
+  const ring = (curb, by, r, lo, hi, busy) => { const q = inset(curb, by); if (q.length < 3) return; lay(along(rounded(turned(q.map(v => [v[0], v[1]])), r), true), true, lo, hi, busy); };
+
+  for (const b of c.blocks) {
+    if (b.hub || b.bare || b.curb.length < 3) continue; roll = dice(31 + b.no * 7919 % 2147480000); const curb = turned(b.curb.map(v => [v[0], v[1]])), edge = sides(rounded(curb, 5.5)), S = sides(curb), on = (x, z, r = 0.25) => inside(edge, x, z, -0.42) && B.free(x, z, r), box = curb.reduce((o, [x, z]) => [Math.min(o[0], x), Math.max(o[1], x), Math.min(o[2], z), Math.max(o[3], z)], [1e9, -1e9, 1e9, -1e9]), here = (x, z) => x > box[0] - 1 && x < box[1] + 1 && z > box[2] - 1 && z < box[3] + 1 && inside(edge, x, z, 0.4);
+    const mid = curb.reduce((o, v) => [o[0] + v[0] / curb.length, o[1] + v[1] / curb.length], [0, 0]); let sum = 0, all = 0; b.along.forEach((k, i) => { const p = b.face[i], q = b.face[(i + 1) % b.face.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (k < 0) return; sum += l * [2.8, 6, 10, 7][k]; all += l; }); let busy = all ? sum / all * (1 + 0.7 * heart(...mid)) : 0; const ours = S.map(e => (e.l < 12 ? null : mine((e.a[0] + e.b[0]) / 2 + e.n[0] * 0.5, (e.a[1] + e.b[1]) / 2 + e.n[1] * 0.5)));
+    /* behind the fences, in two rows */
+    for (const f of city.fences) if (here(f.x, f.z)) for (const [u, v, k] of [[-0.46, 0.50, 0.82], [0.46, 0.52, 0.82], [0, 1.24, 0.55]]) { if (roll() > k) continue; const w = u + (roll() - 0.5) * 0.26, d = v + roll() * 0.10, x = f.x + f.nz * w - f.nx * d, z = f.z - f.nx * w - f.nz * d; if (B.free(x, z, 0.23) && inside(edge, x, z, -0.5)) stand(x, z, yaw(f.nx, f.nz) + (roll() - 0.5) * 0.5, FOR.fence); }
+    for (let i = 0; i < items.length; i += LONG) {
+      const no = items[i]; if (no !== STALL && no !== SHOP && no !== CAFE || !items[i + 4]) continue; const x = items[i + 1], z = items[i + 3], nz = items[i + 5], nx = items[i + 6]; if (!here(x, z)) continue; const at = (u, d) => [x + nz * u + nx * d, z - nx * u + nz * d];
+      if (no === STALL) { stands.push(...at((roll() - 0.5) * 1.2, -0.46), yaw(nx, nz), FOR.trade, roll()); const n = 1 + Math.floor(roll() * 2.4); for (let k = 0; k < n; k++) { const q = at((k - (n - 1) / 2) * 0.82 + (roll() - 0.5) * 0.3, 1.60); if (B.free(...q, 0.2)) stand(...q, yaw(-nx, -nz) + (roll() - 0.5) * 0.4, FOR.stall); } }
+      else if (no === CAFE) { if (roll() < 0.4) { const q = at((roll() < 0.5 ? -1 : 1) * 1.34, 0.1); if (on(...q)) stand(...q, yaw(nx, nz) + (roll() - 0.5) * 0.8, FOR.serve); } }
+      else if (roll() < 0.17 && busy > 3) { const u = (roll() - 0.5) * 2.6, d = 0.66 + roll() * 0.18, two = roll() < 0.45; for (const s of two ? [-0.3, 0.3] : [0]) { const q = at(u + s, d + roll() * 0.05); if (on(...q)) stand(...q, yaw(-nx, -nz) - s * 0.7 + (roll() - 0.5) * 0.3, FOR.window); } } }
+    S.forEach((e, i) => {
+      if (e.l < 16) return; const at = (u, d) => [e.a[0] + e.ux * u - e.n[0] * d, e.a[1] + e.uz * u - e.n[1] * d];
+      /* those who have come to see her go by */
+      if (ours[i] && Math.abs(ours[i][2] * e.ux + ours[i][3] * e.uz) > 0.9) { busy += 11 * e.l / all; for (let u = 4 + roll() * 6; u < e.l - 4; u += 3.4 + roll() * 7.4) { const n = 1 + Math.floor(roll() ** 1.4 * 3.99); let w = u; for (let k = 0; k < n; k++, w += 0.60 + roll() * 0.3) { const d = 0.68 + roll() * 0.42, q = at(w, d); if (on(...q, 0.24)) stand(...q, yaw(...e.n) + (roll() - 0.5) * 0.7, FOR.race); } u = w; } }
+      /* and somebody has met somebody */
+      else if (roll() < 0.16 + 0.05 * busy) for (let k = 0; k < 4; k++) { const u = 7 + roll() * (e.l - 14), d = 0.9 + roll() * 0.6, a = (roll() - 0.5) * 1.2, c_ = Math.cos(a) * 0.42, s_ = Math.sin(a) * 0.42, p = at(u - c_, d - s_), q = at(u + c_, d + s_); if (!on(...p) || !on(...q)) continue; const w = yaw(q[0] - p[0], q[1] - p[1]); stand(...p, w + (roll() - 0.5) * 0.3, FOR.talk); stand(...q, w + Math.PI + (roll() - 0.5) * 0.3, FOR.talk); break; } });
+    if (b.park) ring(curb, GREEN, 3, -1.0, 1.1, Math.max(3.5, busy * 0.8)); else ring(curb, INNER, 3.15, -2.8, 0.62, busy); }
+  for (const f of c.fields) { roll = dice(77 + f.no * 131); const curb = turned(inset(f.face, i => width(f.along[i]))); if (curb.length < 3) continue; const q = curb.map(v => [v[0], v[1]]); ring(q, GREEN, 3.4, -1.0, 1.1, 4.5); ring(q, 14.5, 10.5, -0.9, 0.9, 3); }
+
+  /* along the river, where it is widest; some lean on the wall and look at the lights */
+  { const { p, half } = city.net.river, place = (j, off) => { const a = p[Math.max(0, j - 1)], b = p[Math.min(p.length - 1, j + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[j][0] - (b[1] - a[1]) / l * off, p[j][1] + (b[0] - a[0]) / l * off]; }, open = (x, z) => city.bridges.every(([r, s]) => { const L = Math.hypot(s[0] - r[0], s[1] - r[1]), ux = (s[0] - r[0]) / L, uz = (s[1] - r[1]) / L, u = (x - r[0]) * ux + (z - r[1]) * uz; return u < -14 || u > L + 14 || Math.abs((x - r[0]) * uz - (z - r[1]) * ux) > 19; });
+    if (c.banks.length) { const [x, z, ux, uz] = R.at(WHEEL.s, WHEEL.v), box = (a, b) => B.shape([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([s, t]) => [x + ux * a * s - uz * b * t, z + uz * a * s + ux * b * t])); box(11, 1.9); roll = dice(4243); const next = p.reduce((b, q, i) => (i && Math.hypot(q[0] - x, q[1] - z) < Math.hypot(p[b][0] - x, p[b][1] - z) ? i : b), 1); if (c.banks.includes(next)) { for (let i = 0; i < 8; i++) { const s = 1.6 + i * 0.82, v = -2.75 + (roll() - 0.5) * 0.12, q = [x + ux * s - uz * v, z + uz * s + ux * v]; if (B.free(...q, 0.2)) stand(...q, i ? yaw(-ux, -uz) + (roll() - 0.5) * 0.4 : yaw(ux, uz), i ? FOR.wait : FOR.serve); } } }
+    for (const w of [1, -1]) for (let k = 0; k < c.banks.length;) { let e = k; while (e + 1 < c.banks.length && c.banks[e + 1] === c.banks[e] + 1) e++; roll = dice(501 + c.banks[k] * 2 + (w > 0 ? 1 : 0)); const line = []; for (let i = c.banks[k] - 1; i <= c.banks[e]; i++) line.push(place(i, w * (half[i] + 3.5))); k = e + 1; const q = along(line, false); let from = 0; for (let i = 0; i <= q.length; i++) if (i === q.length || !open(q[i][0], q[i][1])) { const run = q.slice(from, i); from = i + 1; if (run.length < 40) continue;
+      for (let j = 12 + Math.floor(roll() * 40); j < run.length - 12; j += 26 + Math.floor(roll() * 60)) { const [x, z, rx, rz] = run[j], o = w > 0 ? 1 : -1 /* the water is to the left if the line has it so */, side = [-rx * o, -rz * o], n = roll() < 0.55 ? 2 : 1; for (let m = 0; m < n; m++) { const u = (m - (n - 1) / 2) * 0.64, X = x + side[0] * 2.42 + rz * u, Z = z + side[1] * 2.42 - rx * u; if (B.free(X, Z, 0.2)) stand(X, Z, yaw(...side) + (roll() - 0.5) * 0.4, FOR.river); } }
+      lay(run, false, w > 0 ? -1.9 : -1.6, w > 0 ? 1.6 : 1.9, 9.5); } } }
+
+  /* over the bridges */
+  for (const e of c.streets) if (city.net.kind[e] === 3) { const { ends, xy } = city.net, a = ends[e * 2] * 2, b = ends[e * 2 + 1] * 2, l = Math.hypot(xy[b] - xy[a], xy[b + 1] - xy[a + 1]), ux = (xy[b] - xy[a]) / l, uz = (xy[b + 1] - xy[a + 1]) / l; roll = dice(907 + e); for (const w of [1, -1]) { const at = (u, v) => [xy[a] + ux * u - uz * v * w, xy[a + 1] + uz * u + ux * v * w]; for (let u = 18 + roll() * 20; u < l - 18; u += 13 + roll() * 26) { const n = roll() < 0.5 ? 2 : 1; for (let m = 0; m < n; m++) { const q = at(u + (m - (n - 1) / 2) * 0.64, 11.86); if (B.free(...q, 0.18)) stand(...q, yaw(-uz * w, ux * w) + (roll() - 0.5) * 0.4, FOR.river); } } lay(along([at(13, 10.75), at(l - 13, 10.75)], false), false, w > 0 ? -0.55 : -0.62, w > 0 ? 0.62 : 0.55, 8); } }
+  return { walks: new Float32Array(lines), stands: new Float32Array(stands) };
+}

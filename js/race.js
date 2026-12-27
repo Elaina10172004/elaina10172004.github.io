@@ -4,9 +4,10 @@
 // goes against the clock; R begins it once more.
 import { createSounds } from './sound.js';
 import { FRAME } from './wide.js';
-import { HAT, STAR } from './walk.js';
+import { PIN, STAR } from './walk.js';
 import { CLOCK } from './race/score.js';
 import { createRanks } from './race/ranks.js';
+import { createChart } from './race/chart.js';
 import { createBoard, face as portrait } from './board.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), root = document.documentElement, STICK = 50, TOP = 250;      // how far the thumb goes for the whole lock, in pixels; km/h at the end of the dial
@@ -17,17 +18,17 @@ const SLIDE = '<path d="M-8 7C-8-1-3-5 6-5"/><path d="M1-10L6.500-5 1.500 0"/>',
 
 /** `area`: the element with the picture. `drive()`: the drive once it is there; its `toy` is where the car is on the map, `race()` begins, `run` is the race. */
 export function createRace(area, { still, drive, wide }) {
-  if (still) return { get on() { return false; }, tick() {} };
+  if (still) return { get on() { return false; }, tick() {}, place() {} };
   const keys = new Set(), fingers = new Map(), sounds = createSounds(); let on = false, free = false, by = 'mouse', over = false, spot = null, drag = null, shown = '', came = 0, driven = 0, steered = 0, used = { slide: 0, fast: 0 }, idle = 0, speed = -1, fuel = -1, count = 0, swoop = false, pointed = false, ticked = '', apart = 0, held = 0, mark = null;
   const icon = d => `<svg viewBox="-12 -12 24 24" aria-hidden="true">${d}${d}</svg>`, button = (what, d, name) => `<button type="button" class="pad" data-pad="${what}" aria-label="${name}">${icon(d)}</button>`, star = `<path d="${STAR}"/>`;
-  const hat = document.createElement('button'); hat.type = 'button'; hat.className = 'sight witch'; hat.setAttribute('aria-label', '开车 Drive'); hat.innerHTML = `<svg viewBox="-12 -12 24 24" aria-hidden="true">${HAT}</svg>`;
+  const hat = document.createElement('button'); hat.type = 'button'; hat.className = 'sight witch'; hat.setAttribute('aria-label', '开车 Drive'); hat.innerHTML = PIN;
   const ticks = Array.from({ length: 11 }, (_, i) => { const a = FROM + (TO - FROM) * i / 10, s = Math.sin(a), c = -Math.cos(a), r = i % 5 ? 40.5 : 38; return `M${(s * r).toFixed(1)} ${(c * r).toFixed(1)}L${(s * 44).toFixed(1)} ${(c * 44).toFixed(1)}`; }).join('');
   const hud = document.createElement('div'); hud.className = 'afoot race'; hud.innerHTML = `<b class="veil"></b><div class="dial" aria-hidden="true"><svg viewBox="-60 -60 120 120"><circle r="49"/><path class="ticks" d="${ticks}"/><path class="rail" d="${ARC(54, FROM, TO)}"/><path class="fuel" d="${ARC(54, FROM, TO)}" pathLength="100"/><path class="hand" d="M-1.700 6L0-37 1.700 6Z"/><circle class="hub" r="4"/></svg><b>0</b></div><div class="tally" aria-hidden="true"><svg viewBox="-12 -12 24 24">${star}</svg><b>0</b></div><div class="watch" aria-hidden="true"><b>0:00.0</b><i></i><p>${`<svg viewBox="-12 -12 24 24">${star}</svg>`.repeat(8)}</p></div>
 <div class="caps" aria-hidden="true"><kbd data-key="w">W</kbd><kbd data-key="a">A</kbd><kbd data-key="s">S</kbd><kbd data-key="d">D</kbd><kbd data-key="slide">Space${icon(SLIDE)}</kbd><kbd data-key="fast">Shift${icon(star)}</kbd></div><kbd class="esc" aria-hidden="true">Esc</kbd><div class="stick" aria-hidden="true"><b></b></div>${button('slide', SLIDE, '漂移 Drift')}${button('fast', star, '加速 Boost')}<button type="button" class="again" aria-label="重来 Again">${icon(AGAIN)}</button><button class="frame">${FRAME}</button><button type="button" class="out" aria-label="回到地图 Back to the map">${icon('<path d="M-6.500-6.500L6.500 6.500M6.500-6.500L-6.500 6.500"/>')}</button>`;
-  area.append(hat, hud); const [veil, dial, tally, watch, caps, , stick] = hud.children, [face, gap, row] = watch.children, once = hud.querySelector('.again'), out = hud.lastElementChild, frame = wide.wire(out.previousElementSibling), knob = stick.firstChild, [rail, hand] = [dial.querySelector('.fuel'), dial.querySelector('.hand')], number = dial.lastChild, sum = tally.lastChild, ranks = createRanks(() => drive()?.run?.tour.route), board = createBoard(watch, ranks), rival = document.createElement('div'); rival.className = 'rival'; watch.after(rival);
+  area.append(hat, hud); const [veil, dial, tally, watch, caps, , stick] = hud.children, [face, gap, row] = watch.children, once = hud.querySelector('.again'), out = hud.lastElementChild, frame = wide.wire(out.previousElementSibling), knob = stick.firstChild, [rail, hand] = [dial.querySelector('.fuel'), dial.querySelector('.hand')], number = dial.lastChild, sum = tally.lastChild, ranks = createRanks(() => drive()?.run?.tour.route), board = createBoard(watch, ranks), rival = document.createElement('div'); rival.className = 'rival'; watch.after(rival); const chart = createChart(); dial.after(chart.canvas); let room = '';
 
   /* ---- in and out ---- */
-  function enter(touch = by !== 'mouse') { const d = drive(); if (on || !free || !d?.race()) return; on = true; came = driven = steered = idle = 0; count = 0; sum.textContent = '0'; reset(); keys.clear(); fingers.clear(); drag = null; root.classList.add('racing'); hud.dataset.by = touch ? 'touch' : 'mouse'; swoop = true; sounds.wake(); if (touch) wide.walk(true); document.activeElement?.blur?.(); ranks.load(); }
+  function enter(touch = by !== 'mouse') { const d = drive(); if (on || !free || !d?.race()) return; on = true; came = driven = steered = idle = 0; count = 0; sum.textContent = '0'; reset(); keys.clear(); fingers.clear(); drag = null; root.classList.add('racing'); hud.dataset.by = touch ? 'touch' : 'mouse'; swoop = true; chart.reset(); sounds.wake(); if (touch) wide.walk(true); document.activeElement?.blur?.(); ranks.load(); }
   function leave() { if (!on || drive()?.run?.state === 'rise') return; sounds.play({ what: 'soar' }, null); drive()?.run?.leave(); keys.clear(); fingers.clear(); wide.walk(false); }
   hat.addEventListener('click', e => { e.stopPropagation(); enter(); }); out.addEventListener('click', e => { e.stopPropagation(); leave(); });
   /** Once more from the gate. */
@@ -64,9 +65,11 @@ export function createRace(area, { still, drive, wide }) {
 
   return {
     get on() { return on; },
+    /** The sign over the car, once this picture has been drawn; close to the upper edge it hangs under the car instead. */
+    place() { const toy = free ? drive()?.toy : null, seen = !!toy && toy.x > 12 && toy.x < innerWidth - 12 && toy.y > 16, under = seen && toy.top < 70; spot = toy; if (seen) hat.style.transform = `translate3d(${toy.x.toFixed(1)}px,${(under ? toy.y + 11 : toy.top - 1).toFixed(1)}px,0)`; if (hat.classList.contains('under') !== under) hat.classList.toggle('under', under); if (hat.classList.contains('on') !== seen) hat.classList.toggle('on', seen); if (hat.classList.contains('hot') !== (seen && over)) hat.classList.toggle('hot', seen && over); if (pointed !== (seen && over)) { pointed = seen && over; area.classList.toggle('point', pointed); } },
     /** `may`: the map lies there and nothing else goes on; `here`: it is the page one is on. */
     tick(dt, may, here_ = true) {
-      const d = drive(), run = d?.run ?? null; free = may && !!run && !on; const toy = free ? d.toy : null; spot = toy; const seen = !!toy && toy.x > 12 && toy.x < innerWidth - 12 && toy.top > 44; if (seen) hat.style.transform = `translate3d(${toy.x.toFixed(1)}px,${(toy.top - 24).toFixed(1)}px,0)`; if (hat.classList.contains('on') !== seen) hat.classList.toggle('on', seen); if (hat.classList.contains('hot') !== (seen && over)) hat.classList.toggle('hot', seen && over); if (pointed !== (seen && over)) { pointed = seen && over; area.classList.toggle('point', pointed); }
+      const d = drive(), run = d?.run ?? null; free = may && !!run && !on;
       if (!on) return; if (!here_) run.quit(); came += dt; idle += dt; const { car, hands, state } = run, has = k => keys.has(k), finger = thumb(); let steer = (has('a') ? 1 : 0) - (has('d') ? 1 : 0), gas = (has('w') ? 1 : 0) - (has('s') ? 1 : 0), slide = has('slide'), fast = has('fast');
       if (finger) { const dx = clamp((finger.x - finger.x0) / STICK, -1, 1), dy = clamp((finger.y - finger.y0) / STICK, -1, 1); steer = -Math.sign(dx) * Math.abs(dx) ** 1.35; gas = dy > 0.62 ? -1 : 1; knob.style.transform = `translate(${(dx * STICK * 0.72).toFixed(1)}px,${(dy * STICK * 0.72).toFixed(1)}px)`; } else if (fingers.size && (slide || fast)) gas = 1;
       { const g = navigator.getGamepads?.(), p = g && [...g].find(q => q?.connected && q.axes.length > 1); if (p) { const x = p.axes[0], b = i => p.buttons[i]?.value ?? 0; if (Math.abs(x) > 0.12) { steer = -Math.sign(x) * ((Math.abs(x) - 0.12) / 0.88) ** 1.3; } if (b(7) > 0.05 || b(6) > 0.05) gas = b(7) - b(6); if (b(0) > 0.5 || b(4) > 0.5) slide = true; if (b(1) > 0.5 || b(2) > 0.5 || b(5) > 0.5) fast = true; if (b(9) > 0.5 || b(8) > 0.5) leave(); if (Math.abs(p.axes[2] ?? 0) > 0.15) run.turn(p.axes[2] * dt * 2.4, 0); } }
@@ -78,6 +81,7 @@ export function createRace(area, { still, drive, wide }) {
       const T = run.tour, clock = T.on || held > 0; held -= dt; if (clock) { const now = CLOCK(T.done ?? T.clock, T.done === null ? 1 : 2); if (now !== ticked) face.textContent = ticked = now; } if (apart > 0 && (apart -= dt) <= 0) gap.className = ''; board.tick(dt, state === 'drive' && T.on && T.no < 0 && Math.abs(car.speed) < 5 && !run.curtain, wide.h < 520 ? 4 : 7);
       { const g = run.ghost, seen = !!g && g[2] > 9 && g[2] < 420 && g[0] > -40 && g[0] < wide.w + 40; if (seen) { const k = clamp(24 / g[2], 0.42, 1); rival.style.transform = `translate3d(${g[0].toFixed(1)}px,${g[1].toFixed(1)}px,0) scale(${k.toFixed(3)})`; } if (rival.classList.contains('on') !== seen) rival.classList.toggle('on', seen); }
       const haze = Math.max(wide.haze, run.curtain).toFixed(3); if (veil.style.opacity !== haze) veil.style.opacity = haze; const touch = hud.dataset.by === 'touch', here = state === 'drive' || run.e > 0.9 && state === 'dive', say = [here ? 'here' : '', here && !touch && (driven < 1.6 || steered < 0.35) && came < 24 ? 'keys' : '', here && !touch && driven >= 1.6 && !used.slide && came < 40 ? 'slide' : '', here && !touch && driven >= 1.6 && !used.fast && came < 40 ? 'fast' : '', here && came < 12 && !touch ? 'way' : '', here && !touch && idle < 2 ? 'loose' : '', finger ? 'thumb' : '', count && !clock ? 'stars' : '', clock ? 'clock' : '', wide.use ? 'wide' : '', !touch && idle > 2 ? 'grip' : ''].filter(Boolean).join(' '); if (say !== shown) { shown = say; hud.dataset.say = say; }
+      if (here) { const now = `${wide.w} ${wide.h} ${touch}`; if (now !== room) { room = now; chart.fit(); } chart.draw(run, dt, clock); }
       for (const c of caps.children) { const k = has(c.dataset.key); if (c.classList.contains('down') !== k) c.classList.toggle('down', k); }
     },
   };

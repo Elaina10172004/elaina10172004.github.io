@@ -14,10 +14,14 @@ placement on this site. The original limb joints and skin weights were used to f
 the passenger to the rear seat and steering wheel. Both hands use their own finger
 meshes. The sleeves and pleats were draped for these two poses.
 
-The web asset stores posed vertices instead of the source rig and animation clip.
+`elaina.bin` stores posed vertices instead of the source rig and animation clip.
 Hidden skin under the clothing and redundant outline shells were omitted. Textures
 share a WebP atlas. The site provides lighting, outlines, the map and the car.
 A small recess in the interior panel under the dashboard provides space for the boots.
+
+`elaina-rig.bin` holds the source skin weights once more, reduced to the bones that are
+needed when she leaps from the rear seat to the steering wheel. The movement itself was
+made for this site.
 
 This is a non-commercial fan work. The license covers the artist's contribution.
 The character and underlying rights in *Wandering Witch: The Journey of Elaina* remain with their respective owners.

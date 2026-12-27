@@ -41,16 +41,16 @@ export async function feed(gl, unit, img) {
   await frame(); on(); gl.generateMipmap(gl.TEXTURE_2D); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t;
 }
 
-const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'], WATCHED = ['useProgram', 'bindFramebuffer', 'enable', 'disable', 'blendFunc', 'blendFuncSeparate', ...DRAWS];
+const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'], WATCHED = ['useProgram', 'bindFramebuffer', 'bindVertexArray', 'enable', 'disable', 'blendFunc', 'blendFuncSeparate', ...DRAWS];
 /** A graphics card gets a way of drawing ready when it is used for the first time, and that takes a moment. So every way that some functions, the `shows`, draw
- *  with is used once beforehand, on a single pixel, while nobody sees it. What has been done is remembered: it can be broken off and taken up again. */
+ *  with is used once beforehand, on a single pixel, while nobody sees it. A mesh whose numbers are laid out in a way of their own says so (`vao.form`): that counts as another way. What has been done is remembered: it can be broken off and taken up again. */
 export function rehearsal(gl) {
-  const seen = new Set(), ids = new Map(), id = p => { if (!ids.has(p)) ids.set(p, ids.size); return ids.get(p); }; let large = false, program = 0, target = 0, blends = false, how = '', left = 0, cost = 0;
+  const seen = new Set(), ids = new Map(), id = p => { if (!ids.has(p)) ids.set(p, ids.size); return ids.get(p); }; let large = false, program = 0, target = 0, form = 0, blends = false, how = '', left = 0, cost = 0;
   const step = (show, most, chief) => {
     const was = WATCHED.map(n => [n, gl[n], Object.hasOwn(gl, n)]), call = Object.fromEntries(was); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1); left = most;
     const watch = (n, note) => { gl[n] = (...a) => { note(...a); return call[n].apply(gl, a); }; };
-    watch('useProgram', p => { program = id(p); large = p?.heavy; }); watch('bindFramebuffer', (_, f) => { target = f ? id(f) : 0; }); watch('enable', k => { if (k === gl.BLEND) blends = true; }); watch('disable', k => { if (k === gl.BLEND) blends = false; }); for (const n of ['blendFunc', 'blendFuncSeparate']) watch(n, (...a) => { how = a.join(); });
-    for (const n of DRAWS) gl[n] = (...a) => { const key = `${program} ${target} ${blends ? how : ''}`; if (left && !seen.has(key) && (large || !chief)) { seen.add(key); left--; call[n].apply(gl, a); } };
+    watch('useProgram', p => { program = id(p); large = p?.heavy; }); watch('bindFramebuffer', (_, f) => { target = f ? id(f) : 0; }); watch('bindVertexArray', v => { form = v?.form ?? 0; }); watch('enable', k => { if (k === gl.BLEND) blends = true; }); watch('disable', k => { if (k === gl.BLEND) blends = false; }); for (const n of ['blendFunc', 'blendFuncSeparate']) watch(n, (...a) => { how = a.join(); });
+    for (const n of DRAWS) gl[n] = (...a) => { const key = `${program} ${target} ${form} ${blends ? how : ''}`; if (left && !seen.has(key) && (large || !chief)) { seen.add(key); left--; call[n].apply(gl, a); } };
     try { show(); } finally { for (const [n, f, own] of was) if (own) gl[n] = f; else delete gl[n]; gl.disable(gl.SCISSOR_TEST); }
   };
   /* go on only when the card has finished: whoever asks it something before that has to stand and wait */

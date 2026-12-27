@@ -68,7 +68,7 @@ watchPulls($('#prs'), 'Elaina10172004');
 /* ---- layout, measured only when it changes ---- */
 headline.selectNodeContents(heading);
 function survey() {
-  const H = stage.clientHeight, W = innerWidth, top = e => e.getBoundingClientRect().top + scrollY; if (rich) { pages.measure(); bar.measure(); } const box = paper.getBoundingClientRect(), base = stage.getBoundingClientRect();
+  const H = stage.clientHeight, W = innerWidth, top = e => e.getBoundingClientRect().top + scrollY; if (rich) { pages.measure(); bar.measure(); } if (met) { met = ''; paper.style.translate = paper.style.scale = paper.style.rotate = ''; } const box = paper.getBoundingClientRect(), base = stage.getBoundingClientRect();
   const fc = getComputedStyle(heroFoot), hidden = parseFloat(fc.bottom) || 0, up = H > W && W <= 900, seen = H - hidden;                       // `hidden`: what a phone's toolbar may cover at the bottom
   root.classList.toggle('short', up && W <= 640 && seen < 720); root.classList.toggle('tiny', up && W <= 640 && seen < 600);
   if (up) { const art = `${Math.round(Math.max(130, Math.min(W, H * 0.5, seen - barEl.offsetHeight - 66 - about.querySelector('.words').offsetHeight)))}px`; if (about.style.getPropertyValue('--art') !== art) { about.style.setProperty('--art', art); portrait?.resize(); } } else about.style.removeProperty('--art');
@@ -169,6 +169,12 @@ function spark(what, x, y) {
 
 /** Sky for a picture that is `off` heights below its place (or above it, if negative). */
 const open = (off, lip) => ({ ...look, shift: lift - off * 0.84, edge: [lip - off - 0.085, 0.19, off > 0 ? 1.1 - off * 1.1 : 9, 0.1] });
+/** From the avatar to the close-up one keeps looking into the same eyes: the picture becomes small and comes to where they will be, and there one becomes the other. `EYES`: the middle between them on the avatar, how far apart, in widths of it, and how far they are aslant. */
+const MEET = [-0.54, 0.04, 0.90], EYES = [0.5428, 0.508, 0.2334, 4.04], prose = $('.about .words'); let met = ''; paper.style.transformOrigin = `${EYES[0] * 100}% ${EYES[1] * 100}%`;
+function meet(t) {
+  const u = unit((t - MEET[0]) / 1.16), g = u * u * u * (u * (u * 6 - 15) + 10), to = g > 0 ? drive?.gaze?.(Math.max(0, t)) : null, { x, y, w } = spots.art, k = to ? Math.exp(g * Math.log(to.d / (w * EYES[2]))) : 1, key = to ? `${((to.x - x - w * EYES[0]) * g).toFixed(1)}px ${((to.y - y - w * EYES[1]) * g).toFixed(1)}px` : ''; if (key === met) return;
+  met = key; Object.assign(paper.style, to ? { translate: key, scale: k.toFixed(4), rotate: `${(EYES[3] * g).toFixed(2)}deg` } : { translate: '', scale: '', rotate: '' });
+}
 const show = (el, on) => { if (el.classList.contains('on') !== on) { el.classList.toggle('on', on); el.inert = !on; } };
 /** Her place on the last page, clear of the words: to the right of them; above them on a phone, below them on an upright tablet. From where she sits she reaches 690 units up, 430 down and 770 to the left. `keep`: how far to the left, up and down she may go from there. */
 function place(top) {
@@ -195,11 +201,11 @@ function tick(dt, now) {
   /* who is on the stage */
   const inFilm = past < H, group = T <= 0 ? 'top' : L < LEAP.end ? 'leap' : T <= AT.ink ? 'about' : N <= 0 ? 'drive' : 'stars', city = group === 'drive' && t > CUES.night[0];
   if (group !== scene) { const was = scene; scene = group; if (group !== 'top') callDrive(); if (was) bar.wake(2); } travelTo(group === 'drive' ? (city ? 21.6 : CUES.hour) : group === 'stars' ? 21.6 : 0);
-  const inAbout = inFilm && L > LEAP.said - 0.3 && t < .38 && N <= 0, inDrive = inFilm && t >= 0 && N < 2.5, inStars = inFilm && N > 0;
+  const inAbout = inFilm && L > LEAP.said - 0.3 && t < MEET[2] && N <= 0, inDrive = inFilm && t >= 0 && N < 2.5, inStars = inFilm && N > 0;
   show(heroEl, inFilm && L < 0.62); show(about, inAbout); show(road, inDrive); show(night, inStars);
   if (heroEl.classList.contains('on')) heroEl.style.opacity = (1 - span(0.05, 0.55, L)).toFixed(3); if (inStars && !still) nightFoot.style.opacity = span(1.7, 2.7, N).toFixed(3);
   const said = !inAbout ? '0' : a < 0.5 ? '1' : a < 1.9 ? '2' : '3'; if (about.dataset.said !== said) about.dataset.said = said;
-  if (inAbout) about.style.opacity = still ? '' : (1 - span(-.50, .32, t)).toFixed(3);
+  if (inAbout) prose.style.opacity = still ? '' : (1 - span(-.52, -.10, t)).toFixed(3); if (!still) meet(inAbout ? t : -9);
   if (inAbout) paper.style.opacity = still ? '' : span(3.6, 4.4, L).toFixed(3);
 
   /* what passes by itself; at night it stays night until the reader has left */
@@ -247,13 +253,14 @@ function tick(dt, now) {
     /* only the words of the page the way leads to, and none while a page is just passed through */
     const to = pages.page, here = to === pageOf('drive') ? 0 : to < pageOf('stars') ? 1 : 2, beat = plain() && t > 1 && N < .2 ? (here ? '2' : '1') : rush || here !== 1 ? '-1' : t >= CUES.aside[1] - 0.5 && t <= 16.44 ? '1' : t >= CUES.melt[0] - 0.15 && N < 0.2 ? '2' : '-1'; if (road.dataset.beat !== beat) road.dataset.beat = beat;
     if (frozen && drive?.rush()) stale = true;                                                // the close-up holds while later scenes warm up
-    const alive = live || walk.on || race.on; if (drive && (alive || stale || turning || t !== filmAt || !shot)) {
-      if (alive) roadTime += air; const r = drive.frame({ dt: alive ? (pages.paused && !walk.on && !race.on ? dt * 0.5 : dt) : 0, t: Math.min(CUES.end, t), live: alive, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
+    const alive = live || walk.on || race.on; if (drive && (alive || stale || turning || t !== filmAt || !shot || (air > 0 && !still && t > -0.4 && t < 4.7))) {
+      if (alive) roadTime += air; const r = drive.frame({ dt: alive ? (pages.paused && !walk.on && !race.on ? dt * 0.5 : dt) : 0, by: air, t: Math.min(CUES.end, t), live: alive, hour: time.hour, look, guest: still ? null : guest.view, dusk: Math.max(0, N) });
       if (r) { shot = r; stale = false; filmAt = t; }
     }
+    walk.place(); race.place();                                                               // the signs over her and over her car
     const q = drive?.tally, key = q ? `${q.stage} ${q.looks} ${q.km}` : ''; if (q && key !== told) { told = key; road.dataset.sum = q.looks ? q.stage : ''; $$('[data-looks]').forEach(e => { e.textContent = String(q.looks).replace(/\B(?=(\d{3})+$)/g, ','); }); if (q.stage) $$('[data-km]').forEach(e => { e.textContent = q.km; }); }
   } else if (drive) { drive.rest(); if (!drive.baked && (!flight?.writing || waiting())) drive.warm(); }
-  const veil = (still ? 1 : span(0, 1.10, t)) * (1 - span(1.7, 2.4, N)); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
+  const veil = (still ? 1 : span(MEET[1], MEET[2], t)) * (1 - span(1.7, 2.4, N)); if (shown !== veil) { shown = veil; lot.style.opacity = veil.toFixed(3); }
 
   /* the stars: lights of the city rise into the sky */
   if (inStars) { if (N >= 2.6 || still) stars.enter(); else { if (!stops && drive) stops = drive.stops(); stars.rise(stops ?? [], unit((N - 0.1) / 2.5)); } stars.tick(dt); } else if (N <= 0) { stars.leave(); stops = null; }
@@ -278,7 +285,7 @@ function tick(dt, now) {
   if (!still) dust.tick(dt);
 
   /* the bar */
-  const tall = H > W, pale = inDrive && past === 0 && ((t > 2.3 && t < CUES.plane[0] + 0.1) || (t > CUES.lights[0] + 0.1 && (tall ? t < CUES.seek[0] : N < 1.4))); if (barEl.classList.contains('pale') !== pale) barEl.classList.toggle('pale', pale);      // light on dark as soon as the lights of the city come on
+  const tall = H > W, pale = inDrive && past === 0 && ((t > 3.72 && t < CUES.plane[0] + 0.1) || (t > CUES.lights[0] + 0.1 && (tall ? t < CUES.seek[0] : N < 1.4))); if (barEl.classList.contains('pale') !== pale) barEl.classList.toggle('pale', pale);      // light on dark as soon as the lights of the city come on
   const solid = rich && spots.made - past < H - 24 && footTop > H - 24; if (barEl.classList.contains('solid') !== solid) barEl.classList.toggle('solid', solid);      // the list runs on underneath the bar
   const early = group === 'top' && (flight ? flight.writing || flight.waits : !root.classList.contains('no-cast')); 
   /* what a page has to show is over: from now on it says how to go on; `more`: a list that is longer than the window goes on itself */

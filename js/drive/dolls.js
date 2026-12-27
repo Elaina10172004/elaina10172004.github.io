@@ -1,3 +1,5 @@
+import { unfold } from './unfold.js';
+
 // Car and passenger share a coordinate system. The car stores separate ink
 // lines, the passenger stores pairs of vertex indices so the lines can move.
 export function trace(lin, wire, pos) {
@@ -11,7 +13,7 @@ export function trace(lin, wire, pos) {
 export async function loadDolls(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error('Could not load the car and passenger (' + response.status + ')');
-  const raw = await response.arrayBuffer(), size = new DataView(raw).getUint32(0, true);
+  const raw = unfold(await response.arrayBuffer()), size = new DataView(raw).getUint32(0, true);
   const info = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, size)));
   const base = 4 + size, scale = info.scale / 32767, out = { seat: info.seat, neck: info.neck, yaw: info.yaw };
   const unpack = (offset, count, stride) => {

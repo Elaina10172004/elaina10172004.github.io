@@ -1,11 +1,13 @@
 // The same crossing in ink, in colour, and as a wireframe.
 // Sky light is measured once per vertex with 128 shadow maps and kept as a small light field, so it follows the time of day.
 import { mul, look, ortho, unit } from './kit.js';
-import { programs, upload, MODEL } from '../gl.js';
+import { programs, upload, feed, MODEL } from '../gl.js';
 import { HALF, DEEP } from './town.js';
 import { PASSENGER } from './dolls.js';
-import { PRINT, CARD, alignSun, COMETS } from './opening.js';
+import { PRINT, CARD, STREET, alignSun, COMETS } from './opening.js';
 import { createPainter } from './paint.js';
+import { PAPER, createStage } from './paper.js';
+import { BONES } from './leap.js';
 
 const NOISE = `
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -20,6 +22,15 @@ vec3 blow(vec3 p, float w){ float k = float(int(w + .5) >> 4) / 7.; if (uNod.y !
 vec3 nod(vec3 n){ return uNod.y == 0. ? n : vec3(n.x * uNod.x + n.z * uNod.y, n.y, -n.x * uNod.y + n.z * uNod.x); }
 vec3 turnBy(vec3 v, vec4 s){ if (s.w != 0.) { float r = roundEven(s.w * .125), p = s.w - r * 8., c = cos(p), n = sin(p); if (r != 0.) { float e = cos(r * .0025), f = sin(r * .0025); v = vec3(v.x, v.y * e - v.z * f, v.y * f + v.z * e); } v = vec3(v.x * c - v.y * n, v.x * n + v.y * c, v.z); } return vec3(v.x * s.x + v.z * s.y, v.y, -v.x * s.y + v.z * s.x); }`;
 
+/* Bones (leap.js): each point is held by up to four of them, in two baked poses, and lies somewhere between the two. `rig` moves it and its normal, `tall` is how high it was before. uRig: 0 no bones, 1 one pose, 2 both. */
+const RIG = `layout(location = 10) in vec3 aTo; layout(location = 11) in vec4 aToDir; layout(location = 12) in vec4 aBones; layout(location = 13) in vec4 aHold; layout(location = 14) in vec4 aOpen;
+uniform int uRig; uniform vec4 uBone[${6 * BONES}]; uniform float uShare[9]; uniform vec2 uOpen;
+float rig(inout vec3 p, inout vec3 n){ float tall = p.y; if (uRig == 0) return tall; vec4 a0 = vec4(0), a1 = a0, a2 = a0, b0 = a0, b1 = a0, b2 = a0;
+  for (int i = 0; i < 4; i++) { float w = aHold[i]; if (w > 0.) { int b = int(aBones[i] + .5) * 6; a0 += w * uBone[b]; a1 += w * uBone[b + 1]; a2 += w * uBone[b + 2]; if (uRig == 2) { b0 += w * uBone[b + 3]; b1 += w * uBone[b + 4]; b2 += w * uBone[b + 5]; } } }
+  vec4 q = vec4(p, 1); p = vec3(dot(a0, q), dot(a1, q), dot(a2, q)); n = vec3(dot(a0.xyz, n), dot(a1.xyz, n), dot(a2.xyz, n)); if (uRig == 1) return tall;
+  int part = int(aToDir.w + .5); float k = uShare[part]; vec4 t = vec4(aTo + aOpen.xyz * .00025 * (part == 7 ? uOpen.x : part == 8 ? uOpen.y : 0.), 1); vec3 m = aToDir.xyz / 127.;
+  p = mix(p, vec3(dot(b0, t), dot(b1, t), dot(b2, t)), k); n = mix(n, vec3(dot(b0.xyz, m), dot(b1.xyz, m), dot(b2.xyz, m)), k); return mix(tall, aTo.y, k); }`;
+
 const SOLID_VERT = HEAD + `
 layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol;
 layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; layout(location = 5) in vec4 iTint;
@@ -27,13 +38,14 @@ layout(location = 9) in vec2 aAtlas;
 invariant gl_Position; uniform mat4 uView; uniform sampler2D uBake; uniform bool uBaked; uniform vec3 uS0, uS1, uS2, uSide, uBounce, uLamp; uniform vec3 uLamps[16];
 out vec3 vP, vN, vC, vSky; out vec2 vAtlas; out float vSeed; flat out int vMat; flat out vec4 vSpin;
 ${MOVE}
+${RIG}
 void main(){
-  vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(aDir.xyz / 127.), iSpin); vMat = int(aDir.w + .5) & 15; vAtlas = aAtlas; vSeed = aCol.a; vSpin = iSpin; vP = P; vN = N;
+  vec3 own = aPos, way = aDir.xyz / 127.; float tall = rig(own, way); vec3 P = turnBy(blow(own, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(way), iSpin); vMat = int(aDir.w + .5) & 15; vAtlas = aAtlas; vSeed = aCol.a; vSpin = iSpin; vP = P; vN = N;
   vC = vMat == 2 ? iTint.rgb : pow(aCol.rgb, vec3(2.2)); if (vMat == 3) vC *= iTint.rgb;
   vec4 sh; float open;
   if (uBaked) { sh = texelFetch(uBake, ivec2(gl_VertexID & 511, gl_VertexID >> 9), 0); open = sh.x; }
   else if (vMat == 3) { float h = mix(.42, 1., vSeed) * (.72 + .28 * N.y); sh = vec4(h, N.x * .3 * h, .55 * h, N.z * .3 * h); open = h; }
-  else { float h = (.5 + .5 * N.y) * mix(.5, 1., smoothstep(0., .9, aPos.y)); if (vMat > 12) h = mix(h, .78, .45) * mix(.45, 1., aCol.a); sh = vec4(h, N.x * .3 * h, .33 * (h + N.y * h), N.z * .3 * h); open = mix(.4, 1., smoothstep(0., .8, aPos.y)); }
+  else { float h = (.5 + .5 * N.y) * mix(.5, 1., smoothstep(0., .9, tall)); if (vMat > 12) h = mix(h, .78, .45) * mix(.45, 1., aCol.a); sh = vec4(h, N.x * .3 * h, .33 * (h + N.y * h), N.z * .3 * h); open = mix(.4, 1., smoothstep(0., .8, tall)); }
   vSky = uS0 * sh.x + uS1 * sh.z + uS2 * max(sh.y * uSide.x + sh.w * uSide.z, 0.) + uBounce * (1. - N.y) * .5 * mix(.35, 1., open);
   if (uLamp.r > .002) { vec3 l = vec3(0); for (int i = 0; i < 16; i++) { vec3 d = uLamps[i] - P; float r = dot(d, d); d /= sqrt(r); l += (max(dot(N, d), 0.) * .85 + .15) * smoothstep(.0, .55, d.y) / (r + 7.); } vSky += uLamp * l * 34. * mix(.55, 1., open); }
   gl_Position = uView * vec4(P, 1);
@@ -91,10 +103,13 @@ void main(){
   if (uPrint.x + uPrint.y > 0.) c = printColor(c, base, N, V, vMat, vAtlas);
   color = vec4(c, uKeep);
 }`;
-const DEPTH_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; invariant gl_Position; uniform mat4 uView; ${MOVE} void main(){ vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz; gl_Position = uView * vec4(P, 1); }`;
+const DEPTH_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; invariant gl_Position; uniform mat4 uView; ${MOVE}
+${RIG}
+void main(){ vec3 own = aPos, way = aDir.xyz / 127.; rig(own, way); vec3 P = turnBy(blow(own, aDir.w) * iPlace.w, iSpin) + iPlace.xyz; gl_Position = uView * vec4(P, 1); }`;
 /* An ink line around every part of the figure: its back faces, pushed outwards by a constant width on the screen. */
 const HULL_VERT = HEAD + `layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aDir; layout(location = 2) in vec4 aCol; layout(location = 3) in vec4 iPlace; layout(location = 4) in vec4 iSpin; layout(location = 9) in vec2 aAtlas; uniform mat4 uView; uniform vec2 uPx; uniform float uThick; out vec3 vC, vP; ${MOVE}
-void main(){ vec3 P = turnBy(blow(aPos, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(aDir.xyz / 127.), iSpin); vP = P; vC = aCol.rgb; vec4 c = uView * vec4(P, 1); vec2 d = (uView * vec4(N, 0)).xy * uPx; float l = length(d); int m = int(aDir.w + .5) & 15; if (m == 11 || l < 1e-5) { gl_Position = c; return; } // Fine strands and eyelashes need a lighter line than the car.
+${RIG}
+void main(){ vec3 own = aPos, way = aDir.xyz / 127.; rig(own, way); vec3 P = turnBy(blow(own, aDir.w) * iPlace.w, iSpin) + iPlace.xyz, N = turnBy(nod(way), iSpin); vP = P; vC = aCol.rgb; vec4 c = uView * vec4(P, 1); vec2 d = (uView * vec4(N, 0)).xy * uPx; float l = length(d); int m = int(aDir.w + .5) & 15; if (m == 11 || l < 1e-5) { gl_Position = c; return; } // Fine strands and eyelashes need a lighter line than the car.
   // The upper-right tile holds silver hair. Keep the gaps between locks open on small screens.
   bool hair = m == 14 && aAtlas.x > .5 && aAtlas.y < .5;
   float weight = m == 13 ? (aAtlas.x > 0. ? .15 : (aCol.r < .75 ? 0. : .39)) : (aAtlas.x > 0. ? .48 : 1.);
@@ -132,7 +147,7 @@ const STROKE_VERT = HEAD + `layout(location = 0) in vec3 a; layout(location = 1)
 void main(){ vec4 c = uView * vec4(a, 1), d = uView * vec4(b, 1); vec2 g = c.xy / c.w * uPx * .5, h = d.xy / d.w * uPx * .5, t = h - g; float l = length(t); bool dot_ = l < .01; t = dot_ ? vec2(1, 0) : t / l; float e = float(gl_VertexID & 1), side = float(gl_VertexID >> 1) * 2. - 1.; vW = w * uDpr; float r = vW * .5 + 1.; vec4 m = mix(c, d, e); vP = mix(a, b, e); vec2 o = vec2(-t.y, t.x) * side * r + (dot_ ? t * (e * 2. - 1.) * r : vec2(0)); vD = dot_ ? side * r : side * r; m.xy += o / uPx * 2. * m.w; m.z -= .0012 * m.w; vC = tint; gl_Position = m; }`;
 const STROKE_FRAG = HEAD + `in float vD, vW; in vec4 vC; in vec3 vP; uniform vec4 uScan; out vec4 color; void main(){ if (dot(vP, uScan.xyz) > uScan.w) discard; color = vec4(vC.rgb, 1) * vC.a * smoothstep(vW * .5 + .5, vW * .5 - .5, abs(vD)); }`;
 
-const CARD_FRAG = HEAD + NOISE + CARD;
+const CARD_FRAG = HEAD + NOISE + CARD, STREET_FRAG = HEAD + STREET;
 /* Where nothing stands, the plane still turns the world behind it into paper. */
 const BACK_FRAG = HEAD + `uniform vec3 uEye, uX, uY, uZ, uPaper, uGold; uniform vec2 uPx; uniform vec4 uScan; uniform float uHot; out vec4 o; void main(){ vec2 n = gl_FragCoord.xy / uPx * 2. - 1.; vec3 r = uX * n.x + uY * n.y + uZ; if (r.y > -.02) discard; vec3 P = uEye + r * ((-${DEEP.toFixed(1)} - uEye.y) / r.y); float s = dot(P, uScan.xyz) - uScan.w; if (s > .5) { float g = (exp(-s * .22) * .30) * uHot; o = vec4(min(uGold + .6 * uPaper, 1.) * g, g); return; } vec3 c = mix(uPaper, uGold, (.55 * exp(min(s, 0.) * .9) + .12 * exp(min(s, 0.) * .16)) * uHot); if (s > -.35) c = mix(c, uGold, uHot); o = vec4(c, 1); }`;
 
@@ -176,8 +191,8 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   if (!gl) return null;
   const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
   const first = gl.getExtension('WEBGL_provoking_vertex'); first?.provokingVertexWEBGL(first.FIRST_VERTEX_CONVENTION_WEBGL);      // on Metal the other way costs a new list of corners for every drawing
-  const sources = [[SOLID_VERT, SOLID_FRAG], [DEPTH_VERT, DEPTH_FRAG], [HULL_VERT, HULL_FRAG], [GLASS_VERT, GLASS_FRAG], [LINE_VERT, LINE_FRAG], [STROKE_VERT, STROKE_FRAG], [PATCH_VERT, PATCH_FRAG], COMETS.map(x => HEAD + x), ...[VEIL_FRAG, CARD_FRAG, BACK_FRAG, BAKE_FRAG].map(f => [FULL, f])];
-  const painter = await createPainter(gl, { sky, signs, early }), [solid, depth, hull, glass, line, stroke, patch, comets, veil, chart, back, baking] = await programs(gl, sources), bare = gl.createVertexArray();
+  const sources = [[SOLID_VERT, SOLID_FRAG], [DEPTH_VERT, DEPTH_FRAG], [HULL_VERT, HULL_FRAG], [GLASS_VERT, GLASS_FRAG], [LINE_VERT, LINE_FRAG], [STROKE_VERT, STROKE_FRAG], [PATCH_VERT, PATCH_FRAG], COMETS.map(x => HEAD + x), PAPER.map(x => HEAD + x), ...[VEIL_FRAG, STREET_FRAG, CARD_FRAG, BACK_FRAG, BAKE_FRAG].map(f => [FULL, f])];
+  const painter = await createPainter(gl, { sky, signs, early }), [solid, depth, hull, glass, line, stroke, patch, comets, card, veil, print, chart, back, baking] = await programs(gl, sources), bare = gl.createVertexArray();
   const texture = (unit, w, h, inner, format, type, data, filter = gl.NEAREST) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, format, type, data); return t; };
   const shadowMap = (unit, size) => { const t = texture(unit, size, size, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f, size, unit }; };
   const sunMap = shadowMap(0, 2048); 
@@ -189,17 +204,22 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   function mesh(m, instanced, later = null) {
     const made = [], buffer = (data, target = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); made.push(b); gl.bindBuffer(target, b); if (later) { gl.bufferData(target, data.byteLength, gl.STATIC_DRAW); later.push([b, data]); } else gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao); buffer(m.pos); attrib(0, 3, gl.FLOAT, 12, 0); buffer(m.dir); attrib(1, 4, gl.BYTE, 4, 0); buffer(m.col); attrib(2, 4, gl.UNSIGNED_BYTE, 4, 0, 0, true); if (m.uv && m.look) { buffer(m.uv); attrib(6, 2, gl.SHORT, 4, 0); buffer(m.look); attrib(7, 4, gl.UNSIGNED_BYTE, 4, 0); }
-    else if (m.uv) { buffer(m.uv); attrib(9, 2, gl.SHORT, 4, 0, 0, true); }
+    else if (m.uv) { buffer(m.uv); attrib(9, 2, gl.SHORT, 4, 0, 0, true); vao.form = 1; }
     if (m.more) { buffer(m.more); attrib(8, 4, gl.UNSIGNED_BYTE, 4, 0); } const rest = m.p ?? 0, own = m.b || rest ? new Uint32Array(m.t + m.b + rest) : m.idx; if (m.b || rest) { own.set(m.idx); if (m.b) own.set(m.big, m.t); if (rest) own.set(m.thin, m.t + m.b); } buffer(own, gl.ELEMENT_ARRAY_BUFFER);
     let inst = null; if (instanced) { inst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, inst); for (const i of [0, 1, 2]) attrib(3 + i, 4, gl.FLOAT, 48, i * 16, 1); }
     const wire = gl.createVertexArray(); gl.bindVertexArray(wire); buffer(m.lin); attrib(0, 3, gl.FLOAT, 28, 0, 1); attrib(1, 3, gl.FLOAT, 28, 12, 1); attrib(2, 1, gl.FLOAT, 28, 24, 1); gl.bindVertexArray(null);
     return { vao, count: m.t, few: m.b || m.t, from: m.b ? m.t * 4 : 0, panes: rest, after: (m.t + m.b) * 4, inst, wire, buffers: made, edges: m.edges, inked: m.inked ?? 0, n: 0, list: null, fill(list) { this.list = list; this.n = list.length / 12; gl.bindBuffer(gl.ARRAY_BUFFER, inst); gl.bufferData(gl.ARRAY_BUFFER, list, gl.DYNAMIC_DRAW); } };
   }
+  /** Give a mesh bones: which ones hold every point, and, for a figure with two baked poses, the second one. */
+  function rigged(m, { bones, hold, to = null, toDir = null, open = null }) {
+    gl.bindVertexArray(m.vao); buffer(bones); attrib(12, 4, gl.UNSIGNED_BYTE, 4, 0); buffer(hold); attrib(13, 4, gl.UNSIGNED_BYTE, 4, 0, 0, true); if (to) { buffer(to); attrib(10, 3, gl.FLOAT, 12, 0); buffer(toDir); attrib(11, 4, gl.BYTE, 4, 0); buffer(open); attrib(14, 4, gl.BYTE, 4, 0); } gl.bindVertexArray(null);
+    m.vao.form = (m.vao.form ?? 0) + (to ? 4 : 2); m.rig = { on: false, poses: to ? 2 : 1, rows: null, share: null, open: null }; return m.rig;
+  }
   /** Fill what was laid out, a few megabytes at a time. */
   function* pour(list, most = 3 << 20) { for (const [b, data] of list) { const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength); for (let at = 0; at < bytes.length; at += most) { gl.bindBuffer(gl.COPY_WRITE_BUFFER, b); gl.bufferSubData(gl.COPY_WRITE_BUFFER, at, bytes, at, Math.min(most, bytes.length - at)); gl.bindBuffer(gl.COPY_WRITE_BUFFER, null); yield at; } } }
   const pose = () => { gl.vertexAttrib4f(3, 0, 0, 0, 1); gl.vertexAttrib4f(4, 1, 0, 0, 0); gl.vertexAttrib4f(5, 1, 1, 1, 0); };
   let now = 0, gust = 0; const STILL = [1, 0, 0, 0], blowing = u => { gl.uniform1f(u.uTime, now); gl.uniform1f(u.uWind, gust); };
-  const paint = (m, u, few = false) => { const count = few ? m.few : m.count, from = few ? m.from : 0; gl.bindVertexArray(m.vao); gl.uniform4fv(u.uNod, m.nod ?? STILL); if (m.inst) { if (m.n) gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, from, m.n); } else { pose(); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, from); } };
+  const paint = (m, u, few = false) => { const count = few ? m.few : m.count, from = few ? m.from : 0; gl.bindVertexArray(m.vao); gl.uniform4fv(u.uNod, m.nod ?? STILL); if (u.uRig) { const r = m.rig?.on ? m.rig : null; gl.uniform1i(u.uRig, r ? r.poses : 0); if (r) { gl.uniform4fv(u.uBone, r.rows); if (r.share) { gl.uniform1fv(u.uShare, r.share); gl.uniform2fv(u.uOpen, r.open); } } } if (m.inst) { if (m.n) gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, from, m.n); } else { pose(); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, from); } };
 
   /** Fit an orthographic view along `dir` around the slab and everything on it. */
   function along(dir, top = 36) {
@@ -233,21 +253,21 @@ export async function createRenderer(canvas, { sky, signs, early }) {
 
   texture(7, 1, 1, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
 
-  let W = 1, H = 1, ratio = 1, still = 4096;
+  let W = 1, H = 1, ratio = 1, still = 4096, stage = null;
   /* While the sun is on its way the shadows follow it in small steps: every fourth picture, and at once when it has come to rest. */
   let held = null, seen = null, waits = 0, resting = false; const same = (a, b) => a && a[0] === b[0] && a[1] === b[1] && a[2] === b[2], follow = d => { resting = same(seen, d); if (!held || resting || ++waits > 3) { if (!same(held, d)) held = d; waits = 0; } seen = d; return held; };
   /** Has anything that moves got to another place since the last picture? */
-  let slow = null; let before = [], beforeDir = null; const moved = (list, d) => { let k = 0, other = d !== beforeDir; beforeDir = d; for (const m of list) { if (m.clear) continue; const l = m.list ?? []; if (before[k++] !== l.length) { before[k - 1] = l.length; other = true; } for (let i = 0; i < l.length; i++) if (before[k++] !== l[i]) { before[k - 1] = l[i]; other = true; } } return other; };
-  const DONE = [1, 0, 0, -9999], BARE = [1, 0, 0, 9999];                       // a plane that has everything on its finished side, or on its bare one
+  let slow = null; let before = [], beforeDir = null; const moved = (list, d) => { let k = 0, other = d !== beforeDir; beforeDir = d; for (const m of list) { if (m.clear) continue; if (m.rig?.on) other = true; const l = m.list ?? []; if (before[k++] !== l.length) { before[k - 1] = l.length; other = true; } for (let i = 0; i < l.length; i++) if (before[k++] !== l[i]) { before[k - 1] = l[i]; other = true; } } return other; };
+  const DAY = [0, 0, 9, 1], DONE = [1, 0, 0, -9999], BARE = [1, 0, 0, 9999];                       // a plane that has everything on its finished side, or on its bare one
 
   /** Everything that has a surface. */
   function solids(s, sun, scan, hot, moving = s.moving, two = false) {
     const m = s.mood; gl.useProgram(solid.p); const u = solid.u; gl.uniformMatrix4fv(u.uView, false, s.view); gl.uniformMatrix4fv(u.uSunView, false, sun); gl.uniform1i(u.uShade, 0); gl.uniform1i(u.uBake, 1); gl.uniform1i(u.uPoster, 2);
     for (const [n, v] of [['uSunDir', m.dir], ['uSun', m.sun], ['uS0', m.s0], ['uS1', m.s1], ['uS2', m.s2], ['uSide', m.side], ['uBounce', m.bounce], ['uLamp', m.lamp], ['uEye', s.eye], ['uGold', s.gold], ['uPaper', s.paper], ['uInk', s.ink]]) if (u[n]) gl.uniform3fv(u[n], v);
     gl.uniform3fv(u.uLamps, s.lamps); gl.uniform4fv(u.uScan, scan); gl.uniform4fv(u.uFrame, s.frame); gl.uniform1iv(u.uSignal, s.signals); gl.uniform1f(u.uNight, m.night); gl.uniform1f(u.uLit, m.lit); gl.uniform1f(u.uExpose, m.expose); gl.uniform1f(u.uHot, hot); blowing(u); gl.uniform1i(u.uTwo, two ? 1 : 0); gl.uniform1i(u.uStill, two ? painter.UNIT.still : 0); gl.uniform1f(u.uKeep, two ? 0.5 : 1); gl.uniform1i(u.uAtlas, 7);
-    gl.uniform3f(u.uPrint, s.intro?.ink ?? 0, s.intro?.gleam ?? 0, 4.1 * ratio);
+    gl.uniform3f(u.uPrint, s.intro?.ink ?? 0, s.intro?.gleam ?? 0, 4.1 * ratio); gl.uniform4fv(u.uDawn, s.intro?.dawn ?? DAY); gl.uniform2f(u.uPx, W, H);
     gl.uniform1f(u.uGone, s.gone ?? 0); gl.uniform1i(u.uPlain, s.plain ? 1 : 0);
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); s.fixed.forEach((o, i) => { gl.uniform1i(u.uBaked, i === 0 ? 1 : 0); gl.uniform1i(u.uClip, 0); paint(o, u, true); }); gl.uniform1i(u.uBaked, 0); gl.uniform1i(u.uClip, 1); for (const o of moving) if (!o.glass) paint(o, u); gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); s.fixed.forEach((o, i) => { gl.uniform1i(u.uBaked, i === 0 ? 1 : 0); gl.uniform1i(u.uClip, 0); paint(o, u, true); }); gl.uniform1i(u.uBaked, 0); gl.uniform1i(u.uClip, 1); for (const o of moving) if (!o.glass) { gl.polygonOffset(o.doll ? 0.25 * Math.min(1, ratio / 2) /* no farther back on a coarse screen than on a fine one: the lining of her sleeves lies just behind the cloth, and its ink would come through */ : 1, 1); paint(o, u); } gl.disable(gl.POLYGON_OFFSET_FILL);
     hulls(s, scan, moving); const m1 = Math.max(...m.sun), e = 1 + m.expose * 0.4, lit = m.s0.map((q, i) => 1 - Math.exp(-(q * 1.5 + m.sun[i] * 0.35 + 0.02 * m1) * e));
     for (const o of moving) if (o.glass) { over(); gl.useProgram(glass.p); gl.uniformMatrix4fv(glass.u.uView, false, s.view); blowing(glass.u); gl.uniform4fv(glass.u.uScan, scan); gl.uniform3fv(glass.u.uTint, lit.map(q => q ** (1 / 2.2))); paint(o, glass.u); opaque(); }
   }
@@ -278,10 +298,14 @@ export async function createRenderer(canvas, { sky, signs, early }) {
   function ink(s, scan) { if (!s.strokes.n) return; gl.useProgram(stroke.p); gl.uniformMatrix4fv(stroke.u.uView, false, s.view); gl.uniform2f(stroke.u.uPx, W, H); gl.uniform1f(stroke.u.uDpr, ratio); gl.uniform4fv(stroke.u.uScan, scan); gl.bindVertexArray(strokeVao); gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuf); gl.bufferData(gl.ARRAY_BUFFER, s.strokes.data, gl.DYNAMIC_DRAW, 0, s.strokes.n * 11); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.strokes.n); }
 
   return {
-    gl, mesh, pour, bake, painter, get size() { return { W, H, ratio }; },
+    gl, mesh, rigged, pour, bake, painter, get size() { return { W, H, ratio }; },
     resize(w, h, dpr) { ratio = dpr; W = canvas.width = Math.max(1, Math.round(w * dpr)); H = canvas.height = Math.max(1, Math.round(h * dpr)); },
+    /** The shadows of what moves are drawn afresh in the next picture, whether anything has moved or not. */
+    stir() { before = []; },
     /** The same atlas is sampled in the junction and the race. */
     setAtlas(img) { upload(gl, 7, img); },
+    /** What the scenery of the paper theatre is cut out of. */
+    async setPaper(img) { stage = createStage(gl, card, { t: await feed(gl, 19, img), unit: 19 }); },
     /** Forget what the rehearsal has left behind, and lay out the shadows for the sun at `dir`, bit by bit. */
     *ready(dir, fixed, greens) { painter.forget(); before = []; held = seen = null; if (!dir) return; opaque(); painter.size(W, H); for (const _ of painter.settling(along(dir), dir, fixed, greens, still)) { gl.bindVertexArray(null); yield; } gl.bindVertexArray(null); },
     /** The shadows for a house that is about to be opened, bit by bit on a sheet of their own; says at the end whether they can be used. */
@@ -309,15 +333,16 @@ export async function createRenderer(canvas, { sky, signs, early }) {
       /* the finished model, then the sky behind it, then what can be seen through */
       const scene = (scan, heat, cut) => {
         const q = { ...s, mood: dir === s.mood.dir ? s.mood : { ...s.mood, dir }, scan, hot: heat, ratio };
-        const intro = s.intro, paperWeight = intro?.plate ?? 0;
+        const intro = s.intro, paperWeight = intro?.plate ?? 0, printed = paperWeight > 0 && intro.street > 0; let sofar = 0;
         painter.lay();
-        if (paperWeight < 1) {
+        if (paperWeight < 1 || printed) {
           if (s.within) painter.homes(q, sun, homes);
           painter.world(q, sun, built, s.moving.filter(m => !old(m)), cut);
           if (!s.within) painter.homes(q, sun, homes);
           painter.leaves(q, sun, s.greens);
           if (homes) painter.leaves({ ...q, dense: 1, away: -2, wind: 0 }, sun, homes.map(h => h.leaves), true);
-          if (!amid) {
+          if (printed) sofar = painter.sofar();
+          if (!amid && paperWeight < 1) {
             q.disc = alignSun(intro, q.behind, q.disc, W / H);
             painter.dome(q);
             if (cut) paper();
@@ -333,17 +358,29 @@ export async function createRenderer(canvas, { sky, signs, early }) {
             gl.uniform2f(u.uPx, W, H);
             gl.uniform3f(u.uChart, paperWeight, intro.drift, intro.depth);
             gl.uniform3fv(u.uMark, intro.disc);
+            gl.uniform4fv(u.uDawn, intro.dawn);
+            gl.uniform3fv(u.uGround, s.paper);
+            gl.uniform2f(u.uRings, intro.rings, s.time);
           });
+          if (printed) screen(print, u => {
+            gl.uniform1i(u.uScene, sofar);
+            gl.uniform2f(u.uPx, W, H);
+            gl.uniform4fv(u.uDawn, intro.dawn);
+            gl.uniform3fv(u.uGround, s.paper);
+            gl.uniform4f(u.uTone, intro.street, ratio, 4.1 * ratio, 0);
+          });
+          if (stage && intro.stage) stage.behind(s, intro, [W, H], ratio);
           opaque();
         }
         solids({ ...s, mood: q.mood, fixed: [] }, sun, scan, heat, s.moving.filter(old), true);
         opaque();
         if (paperWeight < 1) {
-          contours({ ...s, contour: s.contour * (1 - paperWeight), fixed: built }, scan);
+          contours({ ...s, contour: s.contour * (intro?.late ?? 1), fixed: built }, scan);
           if (homes) { painter.glaze(q, sun, homes); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bakeTex); }
           if (!paperWeight) painter.panes(q, sun, built);
           opaque();
         }
+        if (paperWeight > 0 && stage && intro.stage) { stage.before(s, intro, [W, H], ratio); opaque(); }
         if (intro?.stars > 0) {
           over();
           const u = comets.u;
