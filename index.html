@@ -37,17 +37,34 @@
     root.dataset.sky = hour >= 7 && hour < 17 ? 'day' : (hour >= 17 && hour < 20) || (hour >= 5 && hour < 7) ? 'dusk' : 'night';
   })();
 </script>
+<script>
+  // Should a file get lost on the way, the page is opened once more as soon as the net answers, twice at most; what has arrived already comes out of the cache.
+  // The first script is fetched afresh before that: Safari would remember even then that it was lost.
+  (function () {
+    var asked = false; window.again = function () {
+      var box, was; if (asked) return; try { box = sessionStorage; was = (box.getItem('again') || '0 0').split(' '); } catch (e) { return; }
+      var n = Date.now() - was[1] < 6e5 ? +was[0] : 0, came = performance.getEntriesByType('navigation')[0]; if (n > 1) return; asked = true;
+      (function ask(i) {
+        fetch('js/main.js', { cache: 'reload' }).then(function (r) { if (!r.ok) throw 0; return r.text(); }).then(function () {
+          box.setItem('again', n + 1 + ' ' + Date.now()); history.scrollRestoration = 'manual';
+          if (came && came.type === 'navigate' && !document.documentElement.classList.contains('lit')) box.removeItem('at');      // nothing has begun yet: no page to go back to
+          location.reload();
+        }).catch(function () { if (i < 6) setTimeout(ask, 600 * Math.pow(2, i), i + 1); });
+      })(0);
+    };
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- print → all: a slow font server never holds up the page -->
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,900&family=Source+Sans+3:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css" onerror="again()">
 <link rel="modulepreload" href="js/main.js">
 <link rel="preload" as="fetch" crossorigin href="assets/name-han.webp">
 <link rel="preload" as="fetch" crossorigin href="assets/name-round.webp">
 <link rel="preload" as="fetch" crossorigin href="assets/witch-rider.webp">
 <link rel="preload" as="fetch" crossorigin href="assets/witch-broom.webp">
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js" onerror="again()"></script>
 </head>
 <body>
 <a class="skip" href="#about"><span lang="zh">跳到正文</span><span lang="en">Skip to content</span></a>

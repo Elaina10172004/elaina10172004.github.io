@@ -2,6 +2,13 @@
 
 export const frame = () => new Promise(r => { requestAnimationFrame(r); setTimeout(r, 90); });
 
+/** On a bad line now and then a file gets lost. So it is asked for up to three times; an error that is left after that says `lost`: then only opening the page anew helps, see `again` in index.html. */
+async function insist(f, gone) { for (let n = 0; ; n++) try { return await f(); } catch (e) { if (!gone(e)) throw e; if (n > 1) throw Object.assign(new Error('lost: ' + (e?.message ?? e)), { lost: true }); await new Promise(r => { setTimeout(r, 500 * 4 ** n); }); } }
+/** A module and all it needs: `f` says import(…). Safari remembers what it has not found, there the second time is as bad as the first. */
+export const bring = f => insist(f, e => /import/i.test(e?.message));
+/** A file, read to its end: `as` is 'arrayBuffer', 'blob' and so on. */
+export const get = (url, as) => insist(async () => { const r = await fetch(url); if (!r.ok) throw new Error(r.status + ' ' + url); return r[as](); }, () => true);
+
 /** What the canvases of the later pages are drawn with. Making a drawing context takes a moment, so the page asks for them at its very start, before anything moves. */
 export const SHEET = { alpha: true, antialias: false, depth: false, premultipliedAlpha: true }, MODEL = { alpha: true, antialias: false, depth: false, premultipliedAlpha: true, powerPreference: 'high-performance' };
 
@@ -20,7 +27,7 @@ export const programs = (gl, list) => Promise.all(list.map(s => ask(gl, s)).map(
 
 /** A picture, decoded on the side and ready to be uploaded; colours are multiplied by their opacity already. */
 export async function picture(src) {
-  try { return await createImageBitmap(await (await fetch(src)).blob(), { premultiplyAlpha: 'premultiply' }); } catch { const i = new Image(); i.src = src; await i.decode(); return i; }
+  try { return await createImageBitmap(await get(src, 'blob'), { premultiplyAlpha: 'premultiply' }); } catch { const i = new Image(); i.src = src; await i.decode(); return i; }
 }
 /** Large pictures as plain numbers, read on the side by a worker: one promise for each. In one piece a picture can hold up the page for 50 ms on its way to the graphics card, numbers can go in strips, see `feed`. Where that does not work they come the usual way. */
 export function numbers(srcs) {

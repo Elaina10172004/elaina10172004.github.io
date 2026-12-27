@@ -1,8 +1,10 @@
 // Runs a small flow-matching model (12,394 numbers, trained for this page) in the visitor's browser.
 // Every sample starts as pure noise and is carried along x' = (x1(x, t) - x) / (1 - t) until it is a path through the junction.
 
+import { get } from '../gl.js';
+
 export async function loadFlow(url) {
-  const buffer = await (await fetch(url)).arrayBuffer(), head = new Uint16Array(buffer, 0, 8), [WP, K, TF, CT, HID] = head, D = WP * 2, IN = K + TF + CT; let o = 16;
+  const buffer = await get(url, 'arrayBuffer'), head = new Uint16Array(buffer, 0, 8), [WP, K, TF, CT, HID] = head, D = WP * 2, IN = K + TF + CT; let o = 16;
   const f32 = n => { const a = new Float32Array(buffer.slice(o, o + n * 4)); o += n * 4; return a; }, [SPREAD] = f32(1), mean = f32(D), basis = f32(K * D), scale = f32(6), shape = [[IN, HID], [HID, HID], [HID, K]];
   const layers = shape.map(([a, b], l) => [a * b, b].map((n, s) => { const q = new Int16Array(buffer.slice(o, o + n * 2)); o += n * 2; return Float32Array.from(q, v => v * scale[l * 2 + s]); }));
   const h = [new Float32Array(IN), new Float32Array(HID), new Float32Array(HID), new Float32Array(K)];

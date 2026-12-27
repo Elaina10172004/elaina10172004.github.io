@@ -15,7 +15,7 @@ import { createDust } from './dust.js';
 import { AT, CUES, FILMS, GREEN, reel, when, looks } from './cues.js';
 import { watchPulls } from './prs.js';
 import { tone } from './palette.js';
-import { frame as breath, SHEET, MODEL } from './gl.js';
+import { frame as breath, bring, SHEET, MODEL } from './gl.js';
 
 const root = document.documentElement, $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -101,8 +101,11 @@ function fitDrive() {
 let mapped = null; const atMap = new Promise(r => { mapped = r; });      // the map has come to rest for the first time
 function callDrive() {
   if (asked || !rich) return; asked = true;
-  import('./drive/index.js').then(m => m.createDrive(lot, { still })).then(async d => { if (!d) throw 0; drive = d; fitDrive(); if (still) return; while (!d.baked) await breath(); await d.rehearse(() => !road.classList.contains('on'), lull); await d.hire(() => !road.classList.contains('on'), lull); await atMap; await d.hire(undefined, { stand: async () => { while (road.classList.contains('on') && !d.parked) await breath(); } }); }).catch(() => { road.classList.add('plain'); });
+  bring(() => import('./drive/index.js')).then(m => m.createDrive(lot, { still })).then(async d => { if (!d) throw 0; drive = d; fitDrive(); if (still) return; while (!d.baked) await breath(); await d.rehearse(() => !road.classList.contains('on'), lull); enlist(d); }).catch(e => { road.classList.add('plain'); if (e?.lost) window.again?.(); });
 }
+
+/** The race comes last, and a second time when somebody has reached the map; if it does not come, everything else goes on without it. */
+async function enlist(d) { const sigh = e => { console.warn(e); }, first = () => d.hire(() => !road.classList.contains('on'), lull); await first().catch(first).catch(sigh); await atMap; await d.hire(undefined, { stand: async () => { while (road.classList.contains('on') && !d.parked) await breath(); } }).catch(sigh); }
 
 /* ---- language ---- */
 function setLanguage(lang) {

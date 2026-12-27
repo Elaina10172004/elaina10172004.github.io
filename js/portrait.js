@@ -1,7 +1,7 @@
 // The avatar, drawn again by hand: blue pencil, then ink, then paint. `shown` runs from 0 to 1.
 // The ink strokes were traced from the picture ahead of time; the pencil under-drawing is made up here.
 import { tone } from './palette.js';
-import { programs, numbers, feed, rehearsal, frame as breath, SHEET } from './gl.js';
+import { programs, numbers, feed, rehearsal, get, frame as breath, SHEET } from './gl.js';
 
 const NOISE = `
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -113,7 +113,7 @@ const BONES = [
 export async function createPortrait(canvas, urls) {
   const gl = canvas.getContext('webgl2', SHEET);
   if (!gl) return null;
-  const [buffer, art, [marks, page]] = await Promise.all([fetch(urls.strokes).then(r => r.arrayBuffer()), numbers([urls.picture])[0], programs(gl, [[MARK_VERT, MARK_FRAG], [PAGE_VERT, PAGE_FRAG]])]);
+  const [buffer, art, [marks, page]] = await Promise.all([get(urls.strokes, 'arrayBuffer'), numbers([urls.picture])[0], programs(gl, [[MARK_VERT, MARK_FRAG], [PAGE_VERT, PAGE_FRAG]])]);
 
   /* ---- read the strokes, the colour areas and their brushes ---- */
   const view = new DataView(buffer); let o = 0; const u8 = () => view.getUint8(o++), u16 = () => { o += 2; return view.getUint16(o - 2, true); }, i16 = () => { o += 2; return view.getInt16(o - 2, true); };

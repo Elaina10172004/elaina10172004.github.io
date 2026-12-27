@@ -1,6 +1,7 @@
 // Her leap from the back of the car to the wheel. The figure has bones for it: both baked poses (driver.js) are held by the same skeleton, and on the way from one to the other
 // the skeleton moves as somebody does who has made up their mind: the map goes into the coat, she leans forward, pushes herself off with both feet, draws up her knees over the seat, one hand on her hat,
 // the other one in the air, and drops behind the wheel. Hair, train, sleeves and the tip of the hat come after her. Everything is a function of `u`, 0 … 1, and can be played backwards.
+import { get } from '../gl.js';
 import { MOVE } from './driver.js';
 
 export const SECONDS = 1.5, BONES = 28;
@@ -126,7 +127,7 @@ export function rows(u, out = new Float32Array(BONES * 24)) {
 /* ---- on the page ---- */
 /** Which bones hold every point of hers, and what of the car are wheels (homepage-tools/v22/rig/pack.mjs). */
 export async function loadBones(url) {
-  const r = await fetch(url); if (!r.ok) throw new Error('no bones (' + r.status + ')'); const raw = new Uint8Array(await r.arrayBuffer()), size = new DataView(raw.buffer).getUint32(0, true), many = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + size))), out = {}; let at = 4 + size;
+  const raw = new Uint8Array(await get(url, 'arrayBuffer')), size = new DataView(raw.buffer).getUint32(0, true), many = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + size))), out = {}; let at = 4 + size;
   for (const k of ['body', 'head']) { const n = many[k], bones = new Uint8Array(n * 4), hold = new Uint8Array(n * 4).fill(0); for (let i = 0; i < n; i++) hold[i * 4] = 255; for (let j = 0; j < 7; j++, at += n) for (let i = 0; i < n; i++) { const v = raw[at + i]; if (j < 4) bones[i * 4 + j] = v; else { hold[i * 4 + j - 3] = v; hold[i * 4] -= v; } } out[k] = { bones, hold }; }
   const bones = new Uint8Array(many.car * 4), hold = new Uint8Array(many.car * 4); for (let i = 0; i < many.car; i++) { bones[i * 4] = raw[at + i]; hold[i * 4] = 255; } out.car = { bones, hold }; return out;
 }
